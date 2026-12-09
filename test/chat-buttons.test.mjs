@@ -48,10 +48,10 @@ beforeEach(() => {
 
 test("chat box: the patch puts the plugin buttons in front of Discord's, in the code that renders them", () => {
     const patch = patches.find(p => p.name === "botones de la caja de texto");
-    assert.equal(patch?.find, '"sticker")');
-    const code = '"sticker");return 0===n.length?null:(0,r.jsx)(l,{className:a,children:n})';
+    assert.equal(patch?.find, '},"sticker")');
+    const code = '},"sticker");return 0===n.length?null:(0,r.jsx)(l,{className:a,children:n})';
     const patched = code.replace(canonicalize(patch.match), /** @type {string} */ (patch.replace));
-    assert.equal(patched, '"sticker");return (window[Symbol.for("agent-chat-bridge")]._injectButtons(n,arguments[0]),0===n.length)?null:(0,r.jsx)(l,{className:a,children:n})');
+    assert.equal(patched, '},"sticker");return (window[Symbol.for("agent-chat-bridge")]._injectButtons(n,arguments[0]),0===n.length)?null:(0,r.jsx)(l,{className:a,children:n})');
 });
 
 test("chat box: each plugin's button renders with whether the chat is the main one or any chat, before Discord's", () => {

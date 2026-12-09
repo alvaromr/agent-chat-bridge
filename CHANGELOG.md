@@ -5,6 +5,11 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- With Discord 0.0.425, the chat box patch finds only the chat box again. Discord's new expression picker also
+  matched its search, so `check-discord` failed, the scheduled check didn't offer to re-patch, and the plugins'
+  buttons could miss the chat box.
+
 ## [0.4.3] - 2026-11-26
 
 Tested with Discord 0.0.424 for macOS, stable web client build 681034.

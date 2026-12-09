@@ -21,7 +21,7 @@ export type ChatBarButtonFactory = (props: ChatBarProps & { isMainChat: boolean;
 
 patches.push({
     name: "botones de la caja de texto",
-    find: '"sticker")',
+    find: '},"sticker")',
     match: /0===(\i)\.length(?=.{0,25}?\(0,\i\.jsxs?\)\(.{0,75}?children:\1)/,
     replace: `(${API_REF}._injectButtons($1,arguments[0]),$&)`
 });
