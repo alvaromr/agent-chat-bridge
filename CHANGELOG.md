@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-09
+
+Tested with Discord 0.0.425 for macOS, stable web client build 689480.
+
 ### Changed
 - When the scheduled check needs you (`check-discord` fails, the patch or an update fails, Discord doesn't quit, a
   release isn't signed, or the check itself fails), it says so in a dialog that stays until you close it, instead of a
