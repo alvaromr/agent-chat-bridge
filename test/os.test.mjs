@@ -211,7 +211,7 @@ test("linux: Discord is ended with pkill and started detached; notices and quest
     assert.equal(system.permissionHint, "");
 });
 
-test("linux: what needs the user is a zenity warning that stays until closed, and without zenity it says it didn't show", async () => {
+test("linux: what needs the user is a zenity warning that stays until closed; without zenity it says it didn't show, and a question throws", async () => {
     const system = await linux();
     assert.deepEqual(system.alert("Falló", "Aceptar"), { ok: true, reason: "why" });
     machine.answers.zenity = false;
@@ -220,6 +220,7 @@ test("linux: what needs the user is a zenity warning that stays until closed, an
     assert.deepEqual(machine.locales, ["C.UTF-8", "C.UTF-8"]);
     machine.missing = "zenity";
     assert.deepEqual(system.alert("Falló", "Aceptar"), { ok: false, reason: "spawnSync zenity ENOENT" });
+    assert.throws(() => system.ask("¿Parcheo?", "Cerrar y parchear", "Ahora no"), { message: "spawnSync zenity ENOENT" });
 });
 
 test("linux: the user can write their own Discord folder, so apply runs at once, and pnpm runs as it is", async () => {

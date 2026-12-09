@@ -39,7 +39,10 @@ const UTF8 = { LC_ALL: "C.UTF-8" };
 
 export const notify = text => void exec("notify-send", [APP_NAME, text], false, UTF8);
 
-/** Whether the user chose `yes`. Without zenity there is no dialog, which is a no, and the reason says so. */
+/**
+ * Whether the user chose `yes`. Without zenity it throws, so the check fails and tells the user (`alert`), rather than
+ * take a question never shown for a no.
+ */
 export function ask(question, yes, no) {
     const answer = exec("zenity", ["--question", `--title=${APP_NAME}`, `--text=${question}`, `--ok-label=${yes}`, `--cancel-label=${no}`, "--no-markup"], true, UTF8);
     return { ok: answer.ok, reason: answer.stderr.trim() };
