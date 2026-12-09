@@ -16,6 +16,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
   matched its search, so `check-discord` failed, the scheduled check didn't offer to re-patch, and the plugins'
   buttons could miss the chat box.
 
+### Security
+- Dictation's worker installs filelock 4.3.2, which fixes the advisories published for 4.2.4, the version the model
+  download locked its cache with.
+
 ## [0.4.3] - 2026-11-26
 
 Tested with Discord 0.0.424 for macOS, stable web client build 681034.
