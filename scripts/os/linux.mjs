@@ -45,6 +45,19 @@ export function ask(question, yes, no) {
     return { ok: answer.ok, reason: answer.stderr.trim() };
 }
 
+/**
+ * A dialog that stays until the user closes it with `ok`; whether it showed. zenity also answers no when its window is
+ * closed, so "not shown" can be a dialog already read. Without zenity it doesn't show, and the reason says so.
+ */
+export function alert(text, ok) {
+    try {
+        const shown = exec("zenity", ["--warning", `--title=${APP_NAME}`, `--text=${text}`, `--ok-label=${ok}`, "--no-markup"], true, UTF8);
+        return { ok: shown.ok, reason: shown.stderr.trim() };
+    } catch (err) {
+        return { ok: false, reason: /** @type {Error} */ (err).message };
+    }
+}
+
 /** The user can write Discord's folder: `apply` runs right away. */
 export const runApply = (/** @type {{ apply: () => void }} */ agent) => agent.apply();
 

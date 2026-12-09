@@ -5,6 +5,12 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Changed
+- When the scheduled check needs you (`check-discord` fails, the patch or an update fails, Discord doesn't quit, a
+  release isn't signed, or the check itself fails), it says so in a dialog that stays until you close it, instead of a
+  notification that is easy to miss, on macOS, Windows and Linux. Where the dialog can't show, as on a Linux without
+  `zenity`, a notification says it instead. A successful re-patch is still a notification.
+
 ### Fixed
 - With Discord 0.0.425, the chat box patch finds only the chat box again. Discord's new expression picker also
   matched its search, so `check-discord` failed, the scheduled check didn't offer to re-patch, and the plugins'

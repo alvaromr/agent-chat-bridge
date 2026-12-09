@@ -11,7 +11,7 @@
     module; the cache that `pnpm check-discord` reads; the module's zenity question opening, with accents, in a
     session without a locale, which first failed and is why it sets `LC_ALL` (Debian 12, zenity 3.44). Not checked:
     opening Discord with the module (inconclusive in a container without Chromium's sandbox), the answers to the
-    question and the notices (no window manager or notification daemon), the systemd units, and anything that needs a
+    question, the warning dialog and the notices (no window manager or notification daemon), the systemd units, and anything that needs a
     logged-in Discord, such as `pnpm live`.
   - Windows, checked on every push by CI on GitHub's `windows-latest` (`.github/workflows/ci.yml`), first green on
     2026-11-16, without Discord: the unit suite; the CLI through the named pipe; `tasklist`; the lookup of Discord under

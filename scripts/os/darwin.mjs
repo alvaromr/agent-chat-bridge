@@ -98,6 +98,13 @@ export function ask(question, yes, no) {
     return { ok: answer.ok, reason: answer.stderr.trim() };
 }
 
+/** A dialog that stays until the user closes it with `ok`; whether it showed. */
+export function alert(text, ok) {
+    const shown = exec("osascript", ["-e", `display dialog ${quoted(text)} with title ${quoted(APP_NAME)}`
+        + ` buttons {${quoted(ok)}} default button ${quoted(ok)} with icon caution`], true);
+    return { ok: shown.ok, reason: shown.stderr.trim() };
+}
+
 const helperPath = state => join(state, `${HELPER_NAME}.app`);
 const applyPath = state => join(state, "repatch-apply.sh");
 const runPath = state => join(state, "repatch-run.sh");

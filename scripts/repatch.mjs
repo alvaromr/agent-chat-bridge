@@ -55,6 +55,7 @@ const TEXT = {
         + "¿Lo vuelvo a parchear? Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará. "
         + `Si no, ejecuta ${CLI} inject cuando quieras.`,
     later: "Ahora no",
+    ok: "Aceptar",
     repatch: "Cerrar y parchear",
     dirty: version => `Discord se ha actualizado a ${version} y ha perdido el parche, pero el repo tiene cambios sin commit. `
         + "Revísalos y ejecuta pnpm inject.",
@@ -90,6 +91,17 @@ function ask(question, yes) {
     return answer.ok;
 }
 
+/**
+ * Tells the user something that needs them, in a dialog that stays until they close it: a notification is easy to
+ * miss. Where no dialog shows, the notification and the log say it instead.
+ */
+function alert(text) {
+    const shown = system.alert(text, TEXT.ok);
+    if (shown.ok) return;
+    console.log(`Dialog not shown or closed: ${shown.reason}`);
+    system.notify(text);
+}
+
 /** Whether `value` is new to `file`, which then keeps it: what asks once per version. */
 function firstSeen(file, value) {
     const seen = existsSync(file) && readFileSync(file, "utf8") === value;
@@ -122,7 +134,7 @@ const agent = () => ({
 async function repatch() {
     if (discordRunning()) system.quit();
     if (!await waitUntilQuit()) {
-        system.notify(TEXT.stillRunning);
+        alert(TEXT.stillRunning);
         return;
     }
     system.runApply(agent());
@@ -143,7 +155,8 @@ function refresh() {
 function apply() {
     const failed = !refresh() ? (INSTALLED ? "install --dictation" : "build") : !step("inject").ok ? "inject" : null;
     system.open();
-    system.notify(failed ? TEXT.failed(failed) : TEXT.done(discordVersion()));
+    if (failed) alert(TEXT.failed(failed));
+    else system.notify(TEXT.done(discordVersion()));
 }
 
 /** It asks only when a Discord version it hasn't seen comes unpatched. */
@@ -162,8 +175,8 @@ async function checkPatch() {
     if (!firstSeen(SEEN, version) || existsSync(original())) return;
     console.log(`Discord ${version} lost the patch`);
     // The executable's files are the release's as it was signed: only a clone can have changes of its own.
-    if (!INSTALLED && output("git", ["status", "--porcelain"])) system.notify(TEXT.dirty(version));
-    else if (!step("check-discord").ok) system.notify(TEXT.checkFailed(version));
+    if (!INSTALLED && output("git", ["status", "--porcelain"])) alert(TEXT.dirty(version));
+    else if (!step("check-discord").ok) alert(TEXT.checkFailed(version));
     else if (ask(TEXT.question(version), TEXT.repatch)) await repatch();
 }
 
@@ -209,7 +222,7 @@ async function checkUpdate() {
     }
     output("git", ["checkout", "--quiet", current]);
     setUp();
-    system.notify(TEXT.updateFailed(latest, current));
+    alert(TEXT.updateFailed(latest, current));
 }
 
 /**
@@ -250,7 +263,7 @@ async function checkRelease() {
     console.log(`Updating ${current} to ${latest.tag}`);
     const [executable, signature] = await Promise.all([download(url), download(signatureUrl)]);
     if (!verify(null, executable, RELEASE_KEY, signature)) {
-        system.notify(TEXT.unsigned(latest.tag, current));
+        alert(TEXT.unsigned(latest.tag, current));
         return;
     }
     replaceExecutable(executable);
@@ -282,12 +295,12 @@ function uninstall() {
     for (const text of [TEXT.uninstalled, ...system.uninstallAgent(agent())]) console.log(text);
 }
 
-/** Runs what the user doesn't watch: a failure reaches them as a notification, and the log keeps the cause. */
+/** Runs what the user doesn't watch: a failure reaches them in a dialog, and the log keeps the cause. */
 async function unattended(task) {
     try {
         await task();
     } catch (err) {
-        system.notify(TEXT.crashed);
+        alert(TEXT.crashed);
         throw err;
     }
 }

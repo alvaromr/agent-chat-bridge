@@ -43,6 +43,15 @@ export function ask(question, yes) {
     return { ok: answer.ok, reason: answer.ok ? "" : "No" };
 }
 
+/**
+ * A message box that stays until the user closes it; whether it showed. Its one button is Windows' own OK, and closing
+ * the box answers it too.
+ */
+export function alert(text) {
+    const shown = messageBox(text, "OK");
+    return { ok: shown.ok, reason: shown.stderr.trim() };
+}
+
 /** The user can write Discord's folder: `apply` runs right away. */
 export const runApply = (/** @type {{ apply: () => void }} */ agent) => agent.apply();
 

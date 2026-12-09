@@ -23,6 +23,7 @@ vi.mock("node:child_process", () => ({
         if (options.stdio === "pipe") machine.piped.push(command);
         if (options.env?.ACB_TEXT !== undefined) machine.texts.push(options.env.ACB_TEXT);
         if (options.env?.LC_ALL !== undefined) machine.locales.push(options.env.LC_ALL);
+        if (command === machine.missing) return { error: new Error(`spawnSync ${command} ENOENT`), status: null };
         const ok = machine.answers[line] ?? machine.answers[command] ?? machine.answers[`${command} ${args[0]}`] ?? true;
         return { status: ok ? 0 : 1, stdout: options.stdio === "pipe" ? machine.stdout[command] ?? "" : null, stderr: options.stdio === "pipe" ? "why\n" : null };
     }
@@ -39,7 +40,7 @@ vi.mock("node:fs", async original => {
 let home;
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "os-"));
-    Object.assign(machine, { home, runs: [], piped: [], texts: [], locales: [], answers: {}, stdout: {}, folders: new Map() });
+    Object.assign(machine, { home, runs: [], piped: [], texts: [], locales: [], answers: {}, stdout: {}, folders: new Map(), missing: null });
     vi.stubEnv("LOCALAPPDATA", join(home, "Local"));
     vi.stubEnv("XDG_CONFIG_HOME", join(home, "config"));
     vi.resetModules();
@@ -130,6 +131,16 @@ test("win32: notices and questions are message boxes, the text passed apart from
     assert.deepEqual(machine.piped, Array(3).fill("powershell.exe"));
 });
 
+test("win32: what needs the user is a message box with Windows' own OK, which stays until closed", async () => {
+    const system = await win32();
+    assert.deepEqual(system.alert("Falló"), { ok: true, reason: "why" });
+    machine.answers["powershell.exe"] = false;
+    assert.equal(system.alert("Falló").ok, false);
+    assert.deepEqual(machine.texts, ["Falló", "Falló"]);
+    assert.deepEqual(machine.runs, Array(2).fill("powershell.exe -NoProfile -Command Add-Type -AssemblyName System.Windows.Forms; "
+        + "if ([System.Windows.Forms.MessageBox]::Show($env:ACB_TEXT, 'agent-chat-bridge', 'OK') -in 'OK','Yes') { exit 0 } else { exit 1 }"));
+});
+
 test("win32: apply runs at once; install writes the script and an hourly hidden task; uninstall removes both", async () => {
     const system = await win32();
     const a = agent();
@@ -198,6 +209,17 @@ test("linux: Discord is ended with pkill and started detached; notices and quest
     assert.deepEqual(machine.piped, ["zenity", "zenity"], "only the answer is read; a notice's output goes to the log");
     assert.equal(system.logFile("/s"), join("/s", "repatch.log"));
     assert.equal(system.permissionHint, "");
+});
+
+test("linux: what needs the user is a zenity warning that stays until closed, and without zenity it says it didn't show", async () => {
+    const system = await linux();
+    assert.deepEqual(system.alert("Falló", "Aceptar"), { ok: true, reason: "why" });
+    machine.answers.zenity = false;
+    assert.equal(system.alert("Falló", "Aceptar").ok, false);
+    assert.deepEqual(machine.runs, Array(2).fill("zenity --warning --title=agent-chat-bridge --text=Falló --ok-label=Aceptar --no-markup"));
+    assert.deepEqual(machine.locales, ["C.UTF-8", "C.UTF-8"]);
+    machine.missing = "zenity";
+    assert.deepEqual(system.alert("Falló", "Aceptar"), { ok: false, reason: "spawnSync zenity ENOENT" });
 });
 
 test("linux: the user can write their own Discord folder, so apply runs at once, and pnpm runs as it is", async () => {

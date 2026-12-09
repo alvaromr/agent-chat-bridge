@@ -174,6 +174,9 @@ const RUN = () => join(machine.home, "Library", "Application Support", "agent-ch
 const SETTINGS = "open x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles";
 const notification = text => `osascript -e display notification ${JSON.stringify(text)} with title "agent-chat-bridge"`;
 const DONE = notification("Discord 0.0.422 vuelve a estar parcheado.");
+/** What needs the user: a dialog that stays until they close it. */
+const failure = text => `osascript -e display dialog ${JSON.stringify(text)} with title "agent-chat-bridge"`
+    + ' buttons {"Aceptar"} default button "Aceptar" with icon caution';
 const QUESTION = "Discord se ha actualizado a 0.0.422 y ha perdido el parche de agent-chat-bridge. "
     + "pnpm check-discord da por bueno el parche con el código nuevo. "
     + "¿Lo vuelvo a parchear? Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará. "
@@ -363,16 +366,16 @@ test("repatch: a failed build patches nothing, a failed patch says so and points
         Object.assign(machine, { build: true, inject: true, [step]: false, runs: [] });
         vi.resetModules();
         await main("apply");
-        assert.deepEqual(machine.runs, [...expected, "open -a Discord", notification(
+        assert.deepEqual(machine.runs, [...expected, "open -a Discord", failure(
             `No se ha podido volver a parchear Discord: ha fallado pnpm ${step}. Mira ${LOG()}. Si dice EPERM, `
             + `activa «${NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps.`)], step);
     }
 });
 
-test("repatch: an apply that fails tells the user with a notification and fails with the cause", async () => {
+test("repatch: an apply that fails tells the user in a dialog and fails with the cause", async () => {
     machine.version = "";
     await assert.rejects(main("apply"), { code: "ENOENT" });
-    assert.deepEqual(machine.runs.at(-1), notification(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
+    assert.deepEqual(machine.runs.at(-1), failure(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
 });
 
 test("repatch: on «Ahora no», or a dialog that can't show, it touches nothing and logs why", async () => {
@@ -409,31 +412,40 @@ test("repatch: a Discord patched while the update settles asks nothing", async (
 test("repatch: with uncommitted changes it doesn't check or ask, and says to review them", async () => {
     machine.dirty = " M mod/src/main.ts\n";
     await main("run");
-    assert.deepEqual(machine.runs, ["git status --porcelain", notification(
+    assert.deepEqual(machine.runs, ["git status --porcelain", failure(
         "Discord se ha actualizado a 0.0.422 y ha perdido el parche, pero el repo tiene cambios sin commit. Revísalos y ejecuta pnpm inject."), DESCRIBE]);
 });
 
 test("repatch: when pnpm check-discord fails it doesn't ask, and says where to look", async () => {
     machine.check = false;
     await main("run");
-    assert.deepEqual(machine.runs.slice(2), [notification("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
+    assert.deepEqual(machine.runs.slice(2), [failure("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
         + `Mira ${LOG()} y adapta mod/ (AGENTS.md, «When Discord updates»).`), DESCRIBE]);
 });
 
-test("repatch: a Discord that doesn't quit in 30 s is left unpatched, with a notification", async () => {
+test("repatch: a Discord that doesn't quit in 30 s is left unpatched, and a dialog says so", async () => {
     machine.quits = false;
     await main("run");
     const after = machine.runs.slice(UP_TO_QUESTION.length);
-    assert.deepEqual(after.slice(-2), [notification("Discord no se ha cerrado, así que no lo he vuelto a parchear. Ciérralo y ejecuta pnpm inject."), DESCRIBE]);
+    assert.deepEqual(after.slice(-2), [failure("Discord no se ha cerrado, así que no lo he vuelto a parchear. Ciérralo y ejecuta pnpm inject."), DESCRIBE]);
     assert.equal(after.filter(run => run === "pgrep").length, 32);
     assert.deepEqual(machine.sleeps, [30_000, ...Array(30).fill(1_000)]);
 });
 
-test("repatch: a run that fails tells the user with a notification and fails with the cause", async () => {
+test("repatch: a run that fails tells the user in a dialog and fails with the cause", async () => {
     machine.version = "";
     await assert.rejects(main("run"), { code: "ENOENT" });
-    assert.deepEqual(machine.runs.at(-1), notification(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
+    assert.deepEqual(machine.runs.at(-1), failure(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
     assert.equal(existsSync(SEEN()), false);
+});
+
+test("repatch: a failure whose dialog doesn't show is a notification instead, and the log says why", async () => {
+    Object.assign(machine, { check: false, answer: false });
+    await main("run");
+    const text = "Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
+        + `Mira ${LOG()} y adapta mod/ (AGENTS.md, «When Discord updates»).`;
+    assert.deepEqual(machine.runs.slice(2), [failure(text), notification(text), DESCRIBE]);
+    assert.deepEqual(logged.mock.calls.at(-1), ["Dialog not shown or closed: execution error: User canceled. (-128)"]);
 });
 
 test("repatch: a command that isn't installed fails the run", async () => {
@@ -538,7 +550,7 @@ test("update: a clone with local changes, at a tag that isn't a release, or off 
 });
 
 test("update: a failed install or setup goes back to the release it was at, sets it up again, and says so", async () => {
-    const failed = notification(`No se ha podido instalar la versión 0.10.0: ha fallado su instalación. Sigues con la 0.2.2. Mira ${LOG()}.`);
+    const failed = failure(`No se ha podido instalar la versión 0.10.0: ha fallado su instalación. Sigues con la 0.2.2. Mira ${LOG()}.`);
     /** @type {[string, string[]][]} */
     const steps = [["install", ["pnpm install --frozen-lockfile"]], ["setup", SET_UP]];
     for (const [step, tried] of steps) {
@@ -713,7 +725,7 @@ test("repatch: a failure's notice adds the system's permission hint only where i
     });
     machine.build = false;
     await main("apply");
-    assert.equal(machine.runs.at(-1), notification(`No se ha podido volver a parchear Discord: ha fallado pnpm build. Mira ${LOG()}.`));
+    assert.equal(machine.runs.at(-1), failure(`No se ha podido volver a parchear Discord: ha fallado pnpm build. Mira ${LOG()}.`));
     vi.doUnmock("../scripts/os/index.mjs");
 });
 
@@ -761,7 +773,7 @@ test("repatch, executable: a failed check says a new release will adapt the patc
     asExecutable();
     machine.check = false;
     await main("run");
-    assert.deepEqual(machine.runs.at(-1), notification("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
+    assert.deepEqual(machine.runs.at(-1), failure("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
         + "Discord funciona sin los plugins hasta que una versión nueva de agent-chat-bridge lo adapte, que se te ofrecerá aquí. "
         + `Mira ${LOG()}.`));
 });
@@ -873,7 +885,7 @@ test("update, executable: an executable not signed by the release key is not ins
     await publish("v99.0.0", "new", { signedBy: null });
     await main("run");
     assert.equal(readFileSync(exe, "utf8"), "old");
-    assert.deepEqual(machine.runs.at(-1), notification(`La versión 99.0.0 de agent-chat-bridge no lleva una firma válida, así que no la he instalado. Sigues con la ${CURRENT}.`));
+    assert.deepEqual(machine.runs.at(-1), failure(`La versión 99.0.0 de agent-chat-bridge no lleva una firma válida, así que no la he instalado. Sigues con la ${CURRENT}.`));
 });
 
 test("update, executable: on Windows the running executable is renamed aside, and the next run removes it", async () => {

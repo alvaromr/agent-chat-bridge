@@ -221,7 +221,8 @@ review of a re-patch without changes: with a clean tree (in the executable, the 
 executable, unpacks it), patches and reopens it. On macOS a helper app, «Reparchear Discord (agent-chat-bridge)», does
 the patching: macOS lets only an app with its App Management permission change another app, and the user grants it
 to the helper once; a new build of the helper loses it, so an install keeps the one there while its AppleScript is the
-same. Otherwise a notification says what failed, and the log's path is in it.
+same. Otherwise a dialog that stays until the user closes it says what failed, with the log's path (`alert` in each
+`scripts/os/` module; where it can't show, a notification instead); only a successful re-patch is a notification.
 On macOS since Discord 0.0.424, Gatekeeper scans each `app-<version>` the first time it starts and keeps the result:
 patched before that start, macOS calls it damaged and won't open it, even once restored. So `pnpm inject` and the
 check patch a new version only after Discord has run from it unpatched, which they note when they see it
