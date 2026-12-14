@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-14
+
+Tested with Discord 0.0.427 for macOS, stable web client build 693686.
+
 ### Changed
 - After a Discord update, one yes in one dialog does everything. On macOS, when Discord runs without the patch and
   already has another version pending, which has to start once before it can be patched, that yes also restarts Discord
