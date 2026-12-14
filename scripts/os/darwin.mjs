@@ -61,6 +61,8 @@ function launcherResources() {
  * folder, which isn't the one running.
  */
 export const resources = () => ["app.asar", "_app.asar"].some(file => existsSync(join(RESOURCES, file))) ? RESOURCES : launcherResources();
+/** The executable of every running process. */
+const executables = () => output("ps", ["-axo", "comm="]).split("\n");
 /**
  * Why Discord can't be patched yet, or null. Gatekeeper scans an app the first time it starts and keeps the result for
  * that bundle: patched before that start, the scan finds its seal broken, and macOS calls the app damaged and won't
@@ -73,12 +75,21 @@ export function patchBlocked() {
     const dir = resources();
     if (!dir || dir === RESOURCES || existsSync(join(dir, "_app.asar"))) return null;
     const executable = join(dirname(dir), "MacOS", "Discord");
-    if (output("ps", ["-axo", "comm="]).split("\n").includes(executable)) {
+    if (executables().includes(executable)) {
         mkdirSync(STATE, { recursive: true });
         writeFileSync(RAN_UNPATCHED, dir);
     }
     return existsSync(RAN_UNPATCHED) && readFileSync(RAN_UNPATCHED, "utf8") === dir ? null : TEXT.notRun;
 }
+/**
+ * Whether Discord runs unpatched from an app-<version> folder, whichever version the launcher starts next: the updater
+ * can set up another one seconds after Discord starts (0.0.427, 25 s after the first start of 0.0.426, on 2026-12-14).
+ */
+export const runningUnpatched = () => executables().some(path => {
+    if (!path.startsWith(join(DISCORD, "app-")) || !path.endsWith("/Contents/MacOS/Discord")) return false;
+    const dir = join(dirname(dirname(path)), "Resources");
+    return existsSync(join(dir, "app.asar")) && !existsSync(join(dir, "_app.asar"));
+});
 export const logFile = () => join(homedir(), "Library", "Logs", `${APP_NAME}-repatch.log`);
 export const permissionHint = TEXT.permission;
 /** @type {(args: string[]) => [string, string[]]} */

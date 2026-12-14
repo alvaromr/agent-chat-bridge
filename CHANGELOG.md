@@ -5,6 +5,11 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- On macOS, when Discord runs without the patch and already has another version pending, which can't be patched until
+  it starts, the scheduled check says in a dialog, once per version, to restart Discord. It waited in silence, so the
+  plugins stayed missing with no word of why.
+
 ## [0.4.4] - 2026-12-09
 
 Tested with Discord 0.0.425 for macOS, stable web client build 689480.

@@ -30,6 +30,8 @@ const LOG = system.logFile(STATE);
  * (`pnpm uninject`) keeps the version, so it asks nothing.
  */
 const SEEN = join(STATE, "repatch-seen-version");
+/** The last version the user was told to restart Discord into: it says so once per version. */
+const RESTART_SEEN = join(STATE, "repatch-restart-version");
 /** The last release offered: it offers each one once. */
 const RELEASE_SEEN = join(STATE, "update-seen-release");
 
@@ -57,6 +59,9 @@ const TEXT = {
     later: "Ahora no",
     ok: "Aceptar",
     repatch: "Cerrar y parchear",
+    restart: version => `Discord está abierto sin el parche de agent-chat-bridge y tiene pendiente la versión ${version}, que no `
+        + "se puede parchear hasta que arranque. Cierra Discord y vuelve a abrirlo: en un minuto se comprobará el parche y, si "
+        + "encaja, te preguntaré si lo pongo.",
     dirty: version => `Discord se ha actualizado a ${version} y ha perdido el parche, pero el repo tiene cambios sin commit. `
         + "Revísalos y ejecuta pnpm inject.",
     checkFailed: version => `Discord se ha actualizado a ${version} y el parche ya no encaja con su código. `
@@ -166,12 +171,16 @@ async function checkPatch() {
         return;
     }
     if (!existsSync(original())) await sleep(SETTLE_MS);
-    const version = discordVersion();
-    // Not seen yet, so the check that runs once Discord has restarted into it asks.
-    if (patchBlocked()) {
-        console.log(`Discord ${version} lost the patch, and waits to start unpatched before it is patched`);
-        return;
+    // Not seen yet, so the check that runs once Discord has restarted into it asks. A Discord running patched meanwhile
+    // needs nothing; one without the plugins does, and its user is told. Then it looks again: launchd starts no other
+    // check for a restart made while this one shows the dialog.
+    while (patchBlocked()) {
+        const pending = discordVersion();
+        console.log(`Discord ${pending} lost the patch, and waits to start unpatched before it is patched`);
+        if (!system.runningUnpatched() || !firstSeen(RESTART_SEEN, pending)) return;
+        alert(TEXT.restart(pending));
     }
+    const version = discordVersion();
     if (!firstSeen(SEEN, version) || existsSync(original())) return;
     console.log(`Discord ${version} lost the patch`);
     // The executable's files are the release's as it was signed: only a clone can have changes of its own.

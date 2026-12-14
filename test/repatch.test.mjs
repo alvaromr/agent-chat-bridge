@@ -47,6 +47,7 @@ const fresh = () => ({
     pgrepStatus: 1,
     pgrepMissing: "",
     onSleep: () => { },
+    onDialog: () => { },
     runs: [],
     piped: [],
     sleeps: [],
@@ -141,6 +142,7 @@ vi.mock("node:child_process", async () => {
             if (command === "ps") return answer(true, machine.processes.map(path => `${path}\n`).join(""));
             if (command === "launchctl" && args[0] === "print") return answer(machine.loaded);
             if (command === "launchctl") return answer(args[0] === "bootout" ? machine.bootout : machine.bootstrap);
+            if (line.includes("display dialog")) machine.onDialog();
             if (line.includes("display dialog")) return answer(machine.answer, "button returned:yes\n", "execution error: User canceled. (-128)\n");
             if (line.includes("quit app")) machine.running = !machine.quits;
             if (command === "osacompile") compile(args[1], args[3]);
@@ -302,7 +304,7 @@ test("repatch: under the launcher, a version that lost the patch waits, unseen, 
     machine.processes = [executable("0.0.423")];
     await main("run");
     assert.deepEqual(logged.mock.calls, [["Discord 0.0.424 lost the patch, and waits to start unpatched before it is patched"]]);
-    assert.deepEqual(machine.runs, [PS, DESCRIBE]);
+    assert.deepEqual(machine.runs, [PS, PS, DESCRIBE]);
     assert.equal(existsSync(SEEN()), false);
     // Discord restarts into it, and its updater rewrites app.toml, which runs the check again.
     Object.assign(machine, { processes: [executable("0.0.424")], runs: [] });
@@ -313,6 +315,48 @@ test("repatch: under the launcher, a version that lost the patch waits, unseen, 
     assert.deepEqual(machine.runs.slice(0, 3), [PS, ...UP_TO_QUESTION.slice(0, 2)]);
     assert.equal(readFileSync(SEEN(), "utf8"), "0.0.424");
     assert.equal(readFileSync(RAN_UNPATCHED(), "utf8"), appResources("0.0.424"), "so the patch after the quit is let through");
+});
+
+const RESTART = failure("Discord está abierto sin el parche de agent-chat-bridge y tiene pendiente la versión 0.0.427, que no se "
+    + "puede parchear hasta que arranque. Cierra Discord y vuelve a abrirlo: en un minuto se comprobará el parche y, si encaja, "
+    + "te preguntaré si lo pongo.");
+/** Discord running from 0.0.426, with or without the patch, after its updater has set up 0.0.427 (seen on 2026-12-14). */
+function nextPending(patched) {
+    launcher('next = "0.0.427"\n', "0.0.426", "0.0.427");
+    for (const file of patched ? ["app.asar", "_app.asar"] : ["app.asar"]) writeFileSync(join(appResources("0.0.426"), file), "");
+    machine.processes = ["/usr/sbin/cfprefsd", executable("0.0.426")];
+}
+/** What a run does besides looking at what runs. */
+const actions = () => machine.runs.filter(run => run !== PS);
+
+test("repatch: under the launcher, a Discord running unpatched with another version pending tells the user to restart it, once", async () => {
+    nextPending(false);
+    await main("run");
+    assert.deepEqual(actions(), [RESTART, DESCRIBE]);
+    assert.equal(existsSync(SEEN()), false, "unseen, so it asks once Discord runs from it");
+    machine.runs = [];
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions(), [DESCRIBE]);
+});
+
+test("repatch: under the launcher, a Discord still running patched, or closed, waits for the pending version without a dialog", async () => {
+    nextPending(true);
+    await main("run");
+    assert.deepEqual(actions(), [DESCRIBE], "patched");
+    nextPending(false);
+    Object.assign(machine, { processes: [], runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions(), [DESCRIBE], "closed");
+});
+
+test("repatch: under the launcher, a Discord restarted while that dialog is open is checked and asked about in the same run", async () => {
+    nextPending(false);
+    machine.onDialog = () => void (machine.processes = [executable("0.0.427")]);
+    await main("run");
+    assert.deepEqual(actions().slice(0, 4), [RESTART, ...UP_TO_QUESTION.slice(0, 2), DIALOG.replace("0.0.422", "0.0.427")]);
+    assert.equal(readFileSync(SEEN(), "utf8"), "0.0.427");
 });
 
 test("os: each system has its module, and any other fails saying which ones work", async () => {

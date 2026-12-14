@@ -91,7 +91,8 @@ After a Discord update, the patch is gone. A dialog then offers to patch it agai
 Discord version. It checks at login, when Discord changes and daily on macOS (a LaunchAgent), and at login and hourly
 on Windows (a scheduled task) and Linux (systemd user units), where Discord updates whenever it starts. On macOS,
 since Discord 0.0.424, it asks only after Discord has restarted into the new version, as macOS won't open a version
-patched before its first start. By hand, `agent-chat-bridge inject` patches it, with Discord closed; on macOS it
+patched before its first start; if Discord runs unpatched with another version pending, a dialog says once to restart
+it. By hand, `agent-chat-bridge inject` patches it, with Discord closed; on macOS it
 refuses a version that hasn't started yet, and says so.
 
 ## Update

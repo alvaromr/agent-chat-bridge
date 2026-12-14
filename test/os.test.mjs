@@ -91,7 +91,7 @@ test("win32: Discord's resources are the newest app folder's, by version, or non
 });
 
 test("win32 and linux: Discord can be patched before it has run, without looking at what runs", async () => {
-    assert.deepEqual([(await win32()).patchBlocked(), (await linux()).patchBlocked()], [null, null]);
+    for (const system of [await win32(), await linux()]) assert.deepEqual([system.patchBlocked(), system.runningUnpatched()], [null, false]);
     assert.deepEqual(machine.runs, []);
 });
 

@@ -228,7 +228,9 @@ patched before that start, macOS calls it damaged and won't open it, even once r
 check patch a new version only after Discord has run from it unpatched, which they note when they see it
 (`patchBlocked` in `scripts/os/darwin.mjs`); `pnpm inject` otherwise refuses and says to restart Discord, and the check
 waits, without counting the version as seen, until Discord's updater rewrites its install state after Discord
-restarts into it. How to recover a rejected app: `docs/debugging.md`, «Discord's executable».
+restarts into it. If Discord meanwhile runs unpatched, as when the updater sets up another version right after a start,
+a dialog says once per version to restart it (`runningUnpatched`). How to recover a rejected app: `docs/debugging.md`,
+«Discord's executable».
 `pnpm live` stays manual.
 If a patch or piece is no longer found (`pnpm check-discord`, or the settings modal with Discord open), find what
 changed in Discord's code (`docs/debugging.md`, method 3) and adapt `mod/`. `mod/` was first derived from Vencord
