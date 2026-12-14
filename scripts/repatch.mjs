@@ -1,10 +1,10 @@
-// Offers to re-patch Discord after an update replaces it (AGENTS.md, «When Discord updates»), and each new release.
+// Re-patches Discord after an update replaces it (AGENTS.md, «When Discord updates»), and offers each new release.
 // `install` schedules `run` on this system (scripts/os/: at login, when Discord changes where the system can watch it,
-// and periodically); `uninstall` removes it. `run` patches nothing on its own: once per Discord version that lost the
-// patch, once the system lets it be patched (on macOS, after Discord has run from it unpatched), it checks the new
-// Discord with `check-discord` and, in a clone, a clean tree (the review of a re-patch without changes, AGENTS.md
-// «Review»), then asks. Only on the user's yes does it quit Discord and run `apply`, with
-// the rights patching needs on that system: it rebuilds mod/dist/ (in the release's executable, unpacks it), patches
+// and hourly); `uninstall` removes it. `run` first checks the new Discord with `check-discord` and, in a clone, a clean
+// tree (the review of a re-patch without changes, AGENTS.md «Review»). Then a closed Discord is patched with no
+// question, and an open one on the user's one yes, since closing it can cut a call: `run` quits it, starts the new
+// version once unpatched where the system needs it (macOS) and checks it again, and has `apply` patch it, with the
+// rights patching needs on that system: it rebuilds mod/dist/ (in the release's executable, unpacks it), patches
 // Discord and reopens it. In a clone those steps are pnpm's scripts, and in the executable its own commands.
 // `run` also offers each new release once (README, «Update»). To the executable, from GitHub's releases: on a yes it
 // downloads the system's executable, installs it only with a valid signature by the release key, and reloads Discord
@@ -25,21 +25,26 @@ import { RELEASE_KEY } from "./release-key.mjs";
 import { setUpDictation } from "./setup-dictation.mjs";
 
 const LOG = system.logFile(STATE);
-/**
- * The last Discord version this script saw, patched or not: it asks once per version, and a patch removed by hand
- * (`pnpm uninject`) keeps the version, so it asks nothing.
- */
+/** The last Discord version seen patched: without the patch later, it was removed by hand (`pnpm uninject`) and stays so. */
 const SEEN = join(STATE, "repatch-seen-version");
-/** The last version the user was told to restart Discord into: it says so once per version. */
-const RESTART_SEEN = join(STATE, "repatch-restart-version");
+/** The last version asked about: it asks once per version, and after a no waits for Discord to be closed. */
+const ASKED = join(STATE, "repatch-asked-version");
+/** The last thing that keeps a version from being patched the user was told, so each is told once. */
+const TOLD = join(STATE, "repatch-told");
+/** Left for `apply` when Discord was closed, so that it stays closed. */
+const KEEP_CLOSED = join(STATE, "repatch-keep-closed");
 /** The last release offered: it offers each one once. */
 const RELEASE_SEEN = join(STATE, "update-seen-release");
 
-/** An update rewrites the app for a while: the check waits for it to settle. */
+/** An update rewrites the app for a while, and a Discord just started loads for a while: the check waits for either. */
 const SETTLE_MS = 30_000;
 /** How long Discord gets to quit before the re-patch gives up. */
 const QUIT_WAIT_MS = 30_000;
 const POLL_MS = 1_000;
+/** How long a new version gets to start. */
+const START_WAIT_MS = 120_000;
+/** How many times Discord is started, at most, to get its newest version to run: another can come during the first. */
+const MAX_STARTS = 3;
 /** A release's notes in the dialog, cut to what a dialog shows. */
 const MAX_NOTES = 800;
 
@@ -49,27 +54,31 @@ const CLI = INSTALLED ? "agent-chat-bridge" : "pnpm";
 /** What the user reads, in a dialog or a notification. */
 const TEXT = {
     usage: INSTALLED ? "Uso: agent-chat-bridge repatch install|uninstall|run|apply" : "Uso: node scripts/repatch.mjs install|uninstall|run|apply",
-    installed: "Instalado: al actualizarse Discord, se te preguntará si volver a parchearlo, y al salir una versión nueva "
-        + `de agent-chat-bridge, si instalarla. El registro está en ${LOG}.`,
+    installed: "Instalado: al actualizarse Discord, se volverá a parchear, y si está abierto se te preguntará antes. Al salir una "
+        + `versión nueva de agent-chat-bridge, se te preguntará si instalarla. El registro está en ${LOG}.`,
     uninstalled: "Desinstalado: Discord ya no se vuelve a parchear tras actualizarse.",
-    question: version => `Discord se ha actualizado a ${version} y ha perdido el parche de agent-chat-bridge. `
-        + `${CLI} check-discord da por bueno el parche con el código nuevo. `
-        + "¿Lo vuelvo a parchear? Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará. "
-        + `Si no, ejecuta ${CLI} inject cuando quieras.`,
+    question: version => `Discord se ha actualizado a ${version} y ha perdido el parche de agent-chat-bridge, que encaja con el `
+        + "código nuevo. ¿Lo pongo? Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará. Si ahora no, lo "
+        + "haré cuando tengas Discord cerrado.",
+    questionPending: version => `Discord se ha actualizado a ${version} y ha perdido el parche de agent-chat-bridge, que encaja `
+        + "con el código nuevo. ¿Lo pongo? Discord se cerrará y se volverá a abrir dos veces en un par de minutos, porque la "
+        + "versión nueva tiene que arrancar una vez sin el parche; si estás en una llamada, se cortará. Te avisaré al terminar. "
+        + "Si ahora no, lo haré cuando la versión nueva haya arrancado y tengas Discord cerrado.",
     later: "Ahora no",
     ok: "Aceptar",
     repatch: "Cerrar y parchear",
-    restart: version => `Discord está abierto sin el parche de agent-chat-bridge y tiene pendiente la versión ${version}, que no `
-        + "se puede parchear hasta que arranque. Cierra Discord y vuelve a abrirlo: en un minuto se comprobará el parche y, si "
-        + "encaja, te preguntaré si lo pongo.",
     dirty: version => `Discord se ha actualizado a ${version} y ha perdido el parche, pero el repo tiene cambios sin commit. `
-        + "Revísalos y ejecuta pnpm inject.",
-    checkFailed: version => `Discord se ha actualizado a ${version} y el parche ya no encaja con su código. `
+        + "Cuando no los tenga, seguiré yo.",
+    checkFailed: version => `Discord se ha actualizado a ${version} y el parche ya no encaja con su código, así que funciona `
+        + "sin los plugins. "
         + (INSTALLED
-            ? "Discord funciona sin los plugins hasta que una versión nueva de agent-chat-bridge lo adapte, que se te "
-                + `ofrecerá aquí. Mira ${LOG}.`
-            : `Mira ${LOG} y adapta mod/ (AGENTS.md, «When Discord updates»).`),
-    stillRunning: `Discord no se ha cerrado, así que no lo he vuelto a parchear. Ciérralo y ejecuta ${CLI} inject.`,
+            ? "Una versión nueva de agent-chat-bridge lo adaptará, y se te ofrecerá aquí."
+            : `Mira ${LOG} y adapta mod/ (AGENTS.md, «When Discord updates»): cuando encaje, seguiré yo.`),
+    notStarted: version => `Discord ${version} no ha llegado a arrancar, así que no le he puesto el parche. Ábrelo: cuando haya `
+        + "arrancado y lo tengas cerrado, lo haré.",
+    stillRunning: "Discord no se ha cerrado, así que no le he puesto el parche. Lo haré cuando lo tengas cerrado.",
+    updateWaits: "La versión nueva de agent-chat-bridge está instalada, pero Discord no se ha cerrado y sigue con la anterior. "
+        + `Ciérralo y ejecuta ${CLI} repatch apply.`,
     failed: step => [`No se ha podido volver a parchear Discord: ha fallado ${CLI} ${step}. Mira ${LOG}.`, system.permissionHint]
         .filter(Boolean).join(" "),
     done: version => `Discord ${version} vuelve a estar parcheado.`,
@@ -107,21 +116,42 @@ function alert(text) {
     system.notify(text);
 }
 
-/** Whether `value` is new to `file`, which then keeps it: what asks once per version. */
-function firstSeen(file, value) {
-    const seen = existsSync(file) && readFileSync(file, "utf8") === value;
+/** What `file` keeps, or null before it keeps anything. */
+const noted = (/** @type {string} */ file) => existsSync(file) ? readFileSync(file, "utf8") : null;
+
+function note(/** @type {string} */ file, /** @type {string} */ value) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, value);
+}
+
+/** Whether `value` is new to `file`, which then keeps it: what asks or tells once. */
+function firstSeen(file, value) {
+    const seen = noted(file) === value;
+    note(file, value);
     return !seen;
 }
 
-async function waitUntilQuit() {
-    for (let waited = 0; discordRunning(); waited += POLL_MS) {
-        if (waited >= QUIT_WAIT_MS) return false;
+/** Tells the user what keeps a Discord version from being patched, once for each `reason`. */
+function tellOnce(version, reason, text) {
+    if (firstSeen(TOLD, `${version} ${reason}`)) alert(text);
+}
+
+/** Waits until `done`, for `ms` at most; whether it was. */
+async function until(done, ms) {
+    for (let waited = 0; !done(); waited += POLL_MS) {
+        if (waited >= ms) return false;
         await sleep(POLL_MS);
     }
     return true;
 }
+
+/** Quits Discord if it runs; whether it is closed. */
+async function quit() {
+    if (discordRunning()) system.quit();
+    return until(() => !discordRunning(), QUIT_WAIT_MS);
+}
+
+const isPatched = () => existsSync(original());
 
 /**
  * What the check and the scheduler need to know of this install: `command` runs this script's commands, as the
@@ -136,12 +166,47 @@ const agent = () => ({
     apply: INSTALLED ? () => void exec(process.execPath, ["repatch", "apply"]) : apply
 });
 
-async function repatch() {
-    if (discordRunning()) system.quit();
-    if (!await waitUntilQuit()) {
-        alert(TEXT.stillRunning);
+/**
+ * Starts the newest version once without the patch, so that the system lets it be patched (scripts/os/darwin.mjs), and
+ * leaves Discord open in it; whether it got there, and if not the user knows why.
+ */
+async function startUnpatched(stillRunning) {
+    for (let start = 0; start < MAX_STARTS; start++) {
+        if (!await quit()) {
+            alert(stillRunning);
+            return false;
+        }
+        system.open();
+        await until(() => !patchBlocked(), START_WAIT_MS);
+        await sleep(SETTLE_MS);
+        if (!patchBlocked()) return true;
+        if (!discordRunning()) break; // the system ended it: starting it again would only repeat that
+    }
+    alert(TEXT.notStarted(discordVersion()));
+    return false;
+}
+
+/**
+ * Quits Discord and has `apply` patch it, after the new version's first start and another check where it hasn't run
+ * yet. A Discord that was closed stays closed afterwards. `stillRunning` is what the user reads if it doesn't quit.
+ */
+async function repatch(stillRunning) {
+    const keepClosed = !discordRunning();
+    if (patchBlocked()) {
+        if (!await startUnpatched(stillRunning)) return;
+        if (!step("check-discord").ok) {
+            const version = discordVersion();
+            note(TOLD, `${version} check`); // told here, as the user waits for it, and not again by the next checks
+            alert(TEXT.checkFailed(version));
+            return;
+        }
+    }
+    if (!await quit()) {
+        alert(stillRunning);
         return;
     }
+    if (keepClosed) note(KEEP_CLOSED, "");
+    else rmSync(KEEP_CLOSED, { force: true });
     system.runApply(agent());
 }
 
@@ -156,37 +221,59 @@ function refresh() {
     return !existsSync(join(worker, ".venv")) || setUpDictation(UV, worker, false) === 0;
 }
 
-/** Refresh, patch, reopen Discord and say how it went; on macOS the helper app runs it, with its permission. */
+/**
+ * Refresh, patch, reopen Discord unless it was closed, and say how it went; on macOS the helper app runs it, with its
+ * permission.
+ */
 function apply() {
+    const keepClosed = existsSync(KEEP_CLOSED);
+    rmSync(KEEP_CLOSED, { force: true });
     const failed = !refresh() ? (INSTALLED ? "install --dictation" : "build") : !step("inject").ok ? "inject" : null;
-    system.open();
-    if (failed) alert(TEXT.failed(failed));
-    else system.notify(TEXT.done(discordVersion()));
+    // Before Discord opens, as its updater may then bring another version.
+    const version = failed ? null : discordVersion();
+    if (!keepClosed) system.open();
+    if (version) {
+        note(SEEN, version);
+        system.notify(TEXT.done(version));
+    } else if (keepClosed) tellOnce(discordVersion(), failed, TEXT.failed(failed)); // each check tries it again
+    else alert(TEXT.failed(failed));
 }
 
-/** It asks only when a Discord version it hasn't seen comes unpatched. */
+/** Patches a Discord that lost the patch: closed, at once; open, if the user says yes, once per version. */
 async function checkPatch() {
     if (!system.resources()) {
         console.log("Discord is not installed");
         return;
     }
-    if (!existsSync(original())) await sleep(SETTLE_MS);
-    // Not seen yet, so the check that runs once Discord has restarted into it asks. A Discord running patched meanwhile
-    // needs nothing; one without the plugins does, and its user is told. Then it looks again: launchd starts no other
-    // check for a restart made while this one shows the dialog.
-    while (patchBlocked()) {
-        const pending = discordVersion();
-        console.log(`Discord ${pending} lost the patch, and waits to start unpatched before it is patched`);
-        if (!system.runningUnpatched() || !firstSeen(RESTART_SEEN, pending)) return;
-        alert(TEXT.restart(pending));
-    }
+    if (!isPatched()) await sleep(SETTLE_MS);
     const version = discordVersion();
-    if (!firstSeen(SEEN, version) || existsSync(original())) return;
+    if (isPatched()) {
+        note(SEEN, version);
+        return;
+    }
+    if (noted(SEEN) === version) return; // removed by hand
+    const pending = patchBlocked();
+    // Closed, it starts into the new version when the user opens it, and running patched it needs nothing yet.
+    if (pending && !system.runningUnpatched()) {
+        console.log(`Discord ${version} lost the patch, and waits to start unpatched before it is patched`);
+        return;
+    }
+    if (noted(ASKED) === version && discordRunning()) return;
     console.log(`Discord ${version} lost the patch`);
     // The executable's files are the release's as it was signed: only a clone can have changes of its own.
-    if (!INSTALLED && output("git", ["status", "--porcelain"])) alert(TEXT.dirty(version));
-    else if (!step("check-discord").ok) alert(TEXT.checkFailed(version));
-    else if (ask(TEXT.question(version), TEXT.repatch)) await repatch();
+    if (!INSTALLED && output("git", ["status", "--porcelain"])) {
+        tellOnce(version, "dirty", TEXT.dirty(version));
+        return;
+    }
+    if (!step("check-discord").ok) {
+        tellOnce(version, "check", TEXT.checkFailed(version));
+        return;
+    }
+    // It may have been patched by hand, or opened, during the check, and patched while the question was open.
+    if (isPatched()) return;
+    const question = pending ? TEXT.questionPending : TEXT.question;
+    if (discordRunning() && !(firstSeen(ASKED, version) && ask(question(version), TEXT.repatch))) return;
+    if (!isPatched()) await repatch(TEXT.stillRunning);
 }
 
 /** A release tag's x.y.z as numbers, or null for any other tag. */
@@ -226,7 +313,7 @@ async function checkUpdate() {
     console.log(`Updating ${current} to ${latest}`);
     output("git", ["checkout", "--quiet", latest]);
     if (setUp()) {
-        await repatch();
+        await repatch(TEXT.updateWaits);
         return;
     }
     output("git", ["checkout", "--quiet", current]);
@@ -276,7 +363,7 @@ async function checkRelease() {
         return;
     }
     replaceExecutable(executable);
-    await repatch();
+    await repatch(TEXT.updateWaits);
 }
 
 /** Puts the new executable where this one is: elsewhere a rename replaces it at once; Windows lets a running one be renamed, not replaced. */

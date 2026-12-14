@@ -48,6 +48,8 @@ const fresh = () => ({
     pgrepMissing: "",
     onSleep: () => { },
     onDialog: () => { },
+    onOpen: () => { },
+    onCheck: () => { },
     runs: [],
     piped: [],
     sleeps: [],
@@ -136,6 +138,7 @@ vi.mock("node:child_process", async () => {
             const answer = (ok, stdout = "", stderr = "") => ({ status: ok ? 0 : 1, stdout: options.stdio === "pipe" ? stdout : null, stderr: options.stdio === "pipe" ? stderr : null });
             const line = args.join(" ");
             if (command === "git") return git(args, answer);
+            if (line === "check-discord") machine.onCheck();
             if (command === "pnpm") return answer({ "check-discord": machine.check, build: machine.build, inject: machine.inject, "install --frozen-lockfile": machine.install, bootstrap: machine.setup }[line]);
             // The release's executable, run for its own steps.
             if (command === process.execPath) return answer({ "check-discord": machine.check, inject: machine.inject }[line]);
@@ -145,6 +148,10 @@ vi.mock("node:child_process", async () => {
             if (line.includes("display dialog")) machine.onDialog();
             if (line.includes("display dialog")) return answer(machine.answer, "button returned:yes\n", "execution error: User canceled. (-128)\n");
             if (line.includes("quit app")) machine.running = !machine.quits;
+            if (line === "-a Discord") {
+                machine.running = true;
+                machine.onOpen();
+            }
             if (command === "osacompile") compile(args[1], args[3]);
             if (command === "osadecompile") return answer(true, `${fs.readFileSync(args[0], "utf8")}\n`);
             return answer(true);
@@ -166,7 +173,9 @@ afterEach(() => {
 });
 
 const main = async command => (await import("../scripts/repatch.mjs")).main(command);
-const SEEN = () => join(machine.home, "Library", "Application Support", "agent-chat-bridge", "repatch-seen-version");
+const state = name => join(machine.home, "Library", "Application Support", "agent-chat-bridge", name);
+const SEEN = () => state("repatch-seen-version");
+const KEEP_CLOSED = () => state("repatch-keep-closed");
 const PLIST = () => join(machine.home, "Library", "LaunchAgents", "local.agent-chat-bridge.repatch.plist");
 const LOG = () => join(machine.home, "Library", "Logs", "agent-chat-bridge-repatch.log");
 const NAME = "Reparchear Discord (agent-chat-bridge)";
@@ -179,14 +188,19 @@ const DONE = notification("Discord 0.0.422 vuelve a estar parcheado.");
 /** What needs the user: a dialog that stays until they close it. */
 const failure = text => `osascript -e display dialog ${JSON.stringify(text)} with title "agent-chat-bridge"`
     + ' buttons {"Aceptar"} default button "Aceptar" with icon caution';
-const QUESTION = "Discord se ha actualizado a 0.0.422 y ha perdido el parche de agent-chat-bridge. "
-    + "pnpm check-discord da por bueno el parche con el código nuevo. "
-    + "¿Lo vuelvo a parchear? Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará. "
-    + "Si no, ejecuta pnpm inject cuando quieras.";
-const DIALOG = `osascript -e display dialog ${JSON.stringify(QUESTION)} with title "agent-chat-bridge"`
+const LATER = "Si ahora no, lo haré cuando tengas Discord cerrado.";
+const QUESTION = "Discord se ha actualizado a 0.0.422 y ha perdido el parche de agent-chat-bridge, que encaja con el código nuevo. "
+    + `¿Lo pongo? Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará. ${LATER}`;
+const question = text => `osascript -e display dialog ${JSON.stringify(text)} with title "agent-chat-bridge"`
     + ' buttons {"Ahora no", "Cerrar y parchear"} default button "Cerrar y parchear" cancel button "Ahora no" with icon caution';
-/** What a run does up to the question, on an unpatched Discord it hasn't seen. */
-const UP_TO_QUESTION = ["git status --porcelain", "pnpm check-discord", DIALOG];
+const DIALOG = question(QUESTION);
+/** What a run does up to the question, on an unpatched Discord it hasn't seen, and on the yes. */
+const UP_TO_QUESTION = ["git status --porcelain", "pnpm check-discord", "pgrep", DIALOG];
+const QUIT = 'osascript -e quit app "Discord"';
+const OPEN = "open -a Discord";
+/** Quitting a running Discord and having the helper patch it. */
+const PATCHED = () => ["pgrep", "pgrep", QUIT, "pgrep", `open ${HELPER()}`];
+const STILL_RUNNING = failure("Discord no se ha cerrado, así que no le he puesto el parche. Lo haré cuando lo tengas cerrado.");
 /** How a run ends in a clone that isn't at a release tag, as a development one: it looks for no release. */
 const DESCRIBE = "git describe --tags --exact-match --match v* HEAD";
 
@@ -205,19 +219,19 @@ const NOT_FOUND = "No encuentro Discord instalado. Si acabas de instalarlo, ábr
 const DISCORD = () => join(machine.home, "Library", "Application Support", "discord");
 const APP_STATE = () => join(DISCORD(), "install-state", "app.toml");
 const appResources = version => join(DISCORD(), `app-${version}`, "Discord.app", "Contents", "Resources");
-/** Discord since 0.0.424: a launcher in /Applications, the version it starts in app.toml, and each version's app folder. */
-function launcher(state, ...versions) {
+/** Discord since 0.0.424: a launcher in /Applications, and each version's app folder. */
+function launcher(...versions) {
     machine.installed = false;
     mkdirSync(dirname(APP_STATE()), { recursive: true });
-    writeFileSync(APP_STATE(), state);
     for (const version of versions) {
         mkdirSync(appResources(version), { recursive: true });
         writeFileSync(join(appResources(version), "build_info.json"), JSON.stringify({ releaseChannel: "stable", version }));
     }
 }
 
-test("discord-app: under the launcher, the patch's files sit in the app folder of the version app.toml names, not the newest", async () => {
-    launcher('next = "0.0.424"\n', "0.0.423", "0.0.424", "0.0.425");
+test("discord-app: under the launcher, the patch's files sit in the newest app folder, though closing Discord points app.toml back at the old one", async () => {
+    launcher("0.0.9", "0.0.423", "0.0.424");
+    writeFileSync(APP_STATE(), 'next = "0.0.423"\n');
     const app = await import("../scripts/discord-app.mjs");
     const resources = appResources("0.0.424");
     assert.deepEqual([app.resources(), app.asar(), app.original(), app.discordVersion()],
@@ -225,7 +239,7 @@ test("discord-app: under the launcher, the patch's files sit in the app folder o
 });
 
 test("discord-app: the app in /Applications wins while it has its app.asar, patched or not, though the next version is already copied", async () => {
-    launcher('next = "0.0.424"\n', "0.0.424");
+    launcher("0.0.424");
     machine.installed = true;
     const app = await import("../scripts/discord-app.mjs");
     assert.equal(app.resources(), "/Applications/Discord.app/Contents/Resources");
@@ -233,22 +247,16 @@ test("discord-app: the app in /Applications wins while it has its app.asar, patc
     assert.equal(app.resources(), "/Applications/Discord.app/Contents/Resources", "between the patch's rename and its loader");
 });
 
-test("discord-app: under the launcher, no app.toml or no folder for its version is no Discord, and an app.toml without a version fails saying so", async () => {
-    machine.installed = false;
-    const app = await import("../scripts/discord-app.mjs");
-    assert.throws(app.resources, { message: NOT_FOUND }, "before the launcher's first start");
-    launcher('next = "0.0.424"\n');
-    assert.throws(app.resources, { message: NOT_FOUND }, "a version not copied yet");
-    for (const state of ['current = "0.0.424"\n', 'next = "../../../../Applications"\n', 'next = "0.0.424-beta"\n']) {
-        writeFileSync(APP_STATE(), state);
-        assert.throws(app.resources, { message: `No sé qué versión de Discord arranca su lanzador: ${APP_STATE()} no dice next = "x.y.z". `
-            + "Discord ha cambiado cómo se instala, y agent-chat-bridge tiene que adaptarse a ello." }, state);
-    }
+test("discord-app: the launcher before it has set up any version is no Discord", async () => {
+    launcher();
+    assert.throws((await import("../scripts/discord-app.mjs")).resources, { message: NOT_FOUND });
 });
 
-const RAN_UNPATCHED = () => join(machine.home, "Library", "Application Support", "agent-chat-bridge", "ran-unpatched");
+const RAN_UNPATCHED = () => state("ran-unpatched");
 /** The executable of a version's app folder, as `ps` lists a Discord running from it. */
 const executable = version => join(DISCORD(), `app-${version}`, "Discord.app", "Contents", "MacOS", "Discord");
+/** The processes of a Discord started from it: its own code starts the helpers, once Gatekeeper has let it run. */
+const started = version => [executable(version), join(DISCORD(), `app-${version}`, "Discord.app", "Contents", "Frameworks", "Discord Helper.app", "Contents", "MacOS", "Discord Helper")];
 const NOT_RUN = "Esta versión de Discord aún no ha arrancado sin parche, y si la parcheo ahora macOS la dará por dañada y no "
     + "la dejará abrir. Abre Discord (si ya está abierto, ciérralo y vuelve a abrirlo), espera a que cargue y repite: te "
     + "pedirá que lo cierres.";
@@ -263,30 +271,32 @@ test("discord-app: the app in /Applications can be patched at once, without look
 });
 
 test("discord-app: under the launcher, a version is patched only once Discord has run from it unpatched, which it notes", async () => {
-    launcher('next = "0.0.424"\n', "0.0.424");
+    launcher("0.0.424");
     const app = await import("../scripts/discord-app.mjs");
     machine.processes = [executable("0.0.423"), "/usr/sbin/cfprefsd"];
     assert.equal(app.patchBlocked(), NOT_RUN, "still running the previous version");
     assert.equal(existsSync(RAN_UNPATCHED()), false);
     machine.processes = [executable("0.0.424")];
+    assert.equal(app.patchBlocked(), NOT_RUN, "started, but Gatekeeper may still be scanning it");
+    machine.processes = started("0.0.424");
     assert.equal(app.patchBlocked(), null, "running from it");
     machine.processes = [];
     assert.equal(app.patchBlocked(), null, "closed after it ran");
     assert.equal(readFileSync(RAN_UNPATCHED(), "utf8"), appResources("0.0.424"));
-    launcher('next = "0.0.425"\n', "0.0.425");
+    launcher("0.0.425");
     assert.equal(app.patchBlocked(), NOT_RUN, "the next version hasn't run");
-    assert.deepEqual(machine.runs, Array(4).fill(PS));
+    assert.deepEqual(machine.runs, Array(5).fill(PS));
 });
 
 test("discord-app: under the launcher, a version patched already can be patched again: a new loader changes nothing for Gatekeeper", async () => {
-    launcher('next = "0.0.424"\n', "0.0.424");
+    launcher("0.0.424");
     writeFileSync(join(appResources("0.0.424"), "_app.asar"), "");
     assert.equal((await import("../scripts/discord-app.mjs")).patchBlocked(), null);
     assert.deepEqual(machine.runs, []);
 });
 
 test("inject: under the launcher, it refuses to patch a version that hasn't run unpatched, saying what to do, and restores any", async () => {
-    launcher('next = "0.0.424"\n', "0.0.424");
+    launcher("0.0.424");
     machine.running = false;
     vi.spyOn(process, "exit").mockImplementation(code => {
         throw new Error(`exit ${code}`);
@@ -299,48 +309,26 @@ test("inject: under the launcher, it refuses to patch a version that hasn't run 
     assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "not refused: it got to the restore");
 });
 
-test("repatch: under the launcher, a version that lost the patch waits, unseen, until Discord runs from it, then is checked and asked about", async () => {
-    launcher('next = "0.0.424"\n', "0.0.424");
-    machine.processes = [executable("0.0.423")];
-    await main("run");
-    assert.deepEqual(logged.mock.calls, [["Discord 0.0.424 lost the patch, and waits to start unpatched before it is patched"]]);
-    assert.deepEqual(machine.runs, [PS, PS, DESCRIBE]);
-    assert.equal(existsSync(SEEN()), false);
-    // Discord restarts into it, and its updater rewrites app.toml, which runs the check again.
-    Object.assign(machine, { processes: [executable("0.0.424")], runs: [] });
-    logged.mockClear();
-    vi.resetModules();
-    await main("run");
-    assert.deepEqual(logged.mock.calls, [["Discord 0.0.424 lost the patch"]]);
-    assert.deepEqual(machine.runs.slice(0, 3), [PS, ...UP_TO_QUESTION.slice(0, 2)]);
-    assert.equal(readFileSync(SEEN(), "utf8"), "0.0.424");
-    assert.equal(readFileSync(RAN_UNPATCHED(), "utf8"), appResources("0.0.424"), "so the patch after the quit is let through");
-});
+const LOG_WAITS = version => [`Discord ${version} lost the patch, and waits to start unpatched before it is patched`];
+/** What a run does besides looking at what runs. */
+const actions = () => machine.runs.filter(run => run !== PS && run !== "pgrep");
+const PENDING = version => question(`Discord se ha actualizado a ${version} y ha perdido el parche de agent-chat-bridge, que encaja con el código nuevo. `
+    + "¿Lo pongo? Discord se cerrará y se volverá a abrir dos veces en un par de minutos, porque la versión nueva tiene que arrancar una vez "
+    + "sin el parche; si estás en una llamada, se cortará. Te avisaré al terminar. Si ahora no, lo haré cuando la versión nueva haya "
+    + "arrancado y tengas Discord cerrado.");
+const NO_FIT = version => failure(`Discord se ha actualizado a ${version} y el parche ya no encaja con su código, así que funciona sin los plugins. `
+    + `Mira ${LOG()} y adapta mod/ (AGENTS.md, «When Discord updates»): cuando encaje, seguiré yo.`);
 
-const RESTART = failure("Discord está abierto sin el parche de agent-chat-bridge y tiene pendiente la versión 0.0.427, que no se "
-    + "puede parchear hasta que arranque. Cierra Discord y vuelve a abrirlo: en un minuto se comprobará el parche y, si encaja, "
-    + "te preguntaré si lo pongo.");
 /** Discord running from 0.0.426, with or without the patch, after its updater has set up 0.0.427 (seen on 2026-12-14). */
 function nextPending(patched) {
-    launcher('next = "0.0.427"\n', "0.0.426", "0.0.427");
+    launcher("0.0.426", "0.0.427");
     for (const file of patched ? ["app.asar", "_app.asar"] : ["app.asar"]) writeFileSync(join(appResources("0.0.426"), file), "");
-    machine.processes = ["/usr/sbin/cfprefsd", executable("0.0.426")];
+    machine.processes = ["/usr/sbin/cfprefsd", ...started("0.0.426")];
+    // Reopened, it moves to the newest version.
+    machine.onOpen = () => void (machine.processes = started("0.0.427"));
 }
-/** What a run does besides looking at what runs. */
-const actions = () => machine.runs.filter(run => run !== PS);
 
-test("repatch: under the launcher, a Discord running unpatched with another version pending tells the user to restart it, once", async () => {
-    nextPending(false);
-    await main("run");
-    assert.deepEqual(actions(), [RESTART, DESCRIBE]);
-    assert.equal(existsSync(SEEN()), false, "unseen, so it asks once Discord runs from it");
-    machine.runs = [];
-    vi.resetModules();
-    await main("run");
-    assert.deepEqual(actions(), [DESCRIBE]);
-});
-
-test("repatch: under the launcher, a Discord still running patched, or closed, waits for the pending version without a dialog", async () => {
+test("repatch: under the launcher, a version that lost the patch waits, unseen, while Discord is closed or still runs patched", async () => {
     nextPending(true);
     await main("run");
     assert.deepEqual(actions(), [DESCRIBE], "patched");
@@ -349,14 +337,90 @@ test("repatch: under the launcher, a Discord still running patched, or closed, w
     vi.resetModules();
     await main("run");
     assert.deepEqual(actions(), [DESCRIBE], "closed");
+    assert.deepEqual(logged.mock.calls, [LOG_WAITS("0.0.427"), LOG_WAITS("0.0.427")]);
+    assert.equal(existsSync(SEEN()), false);
 });
 
-test("repatch: under the launcher, a Discord restarted while that dialog is open is checked and asked about in the same run", async () => {
-    nextPending(false);
-    machine.onDialog = () => void (machine.processes = [executable("0.0.427")]);
+test("repatch: under the launcher, a Discord already started into the new version is asked about and patched after one quit", async () => {
+    launcher("0.0.427");
+    machine.processes = started("0.0.427");
     await main("run");
-    assert.deepEqual(actions().slice(0, 4), [RESTART, ...UP_TO_QUESTION.slice(0, 2), DIALOG.replace("0.0.422", "0.0.427")]);
-    assert.equal(readFileSync(SEEN(), "utf8"), "0.0.427");
+    assert.deepEqual(actions(), ["git status --porcelain", "pnpm check-discord", DIALOG.replace("0.0.422", "0.0.427"), QUIT, `open ${HELPER()}`, DESCRIBE]);
+    assert.equal(readFileSync(RAN_UNPATCHED(), "utf8"), appResources("0.0.427"), "so the patch after the quit is let through");
+});
+
+test("repatch: under the launcher, one yes takes an unpatched Discord with another version pending through its first start, the check and the patch", async () => {
+    nextPending(false);
+    await main("run");
+    assert.deepEqual(actions(), ["git status --porcelain", "pnpm check-discord", PENDING("0.0.427"),
+        QUIT, OPEN, "pnpm check-discord", QUIT, `open ${HELPER()}`, DESCRIBE]);
+    assert.deepEqual(machine.sleeps, [30_000, 30_000], "the update settles, and then its first start");
+});
+
+test("repatch: under the launcher, a version that comes while the new one starts for the first time is started too, on the same yes", async () => {
+    nextPending(false);
+    let opened = 0;
+    machine.onOpen = () => {
+        opened++;
+        machine.processes = started(opened === 1 ? "0.0.427" : "0.0.428");
+    };
+    machine.onSleep = () => void (opened === 1 && launcher("0.0.428"));
+    await main("run");
+    assert.deepEqual(actions().slice(2), [PENDING("0.0.427"), QUIT, OPEN, QUIT, OPEN, "pnpm check-discord", QUIT, `open ${HELPER()}`, DESCRIBE]);
+    assert.equal(readFileSync(RAN_UNPATCHED(), "utf8"), appResources("0.0.428"));
+});
+
+test("repatch: under the launcher, a patch that doesn't fit the new version once started leaves Discord open without it, and says so once", async () => {
+    nextPending(false);
+    machine.onOpen = () => Object.assign(machine, { processes: started("0.0.427"), check: false });
+    await main("run");
+    assert.deepEqual(actions().slice(3), [QUIT, OPEN, "pnpm check-discord", NO_FIT("0.0.427"), DESCRIBE]);
+    assert.equal(machine.running, true);
+    Object.assign(machine, { processes: [], running: false, runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions(), ["git status --porcelain", "pnpm check-discord", DESCRIBE], "checked again, told once");
+});
+
+test("repatch: under the launcher, a new version that never starts is not patched, and is not opened again when Discord is gone", async () => {
+    const failed = failure("Discord 0.0.427 no ha llegado a arrancar, así que no le he puesto el parche. Ábrelo: cuando haya arrancado y lo tengas cerrado, lo haré.");
+    nextPending(false);
+    machine.onOpen = () => Object.assign(machine, { processes: [], running: false });
+    await main("run");
+    assert.deepEqual(actions().slice(3), [QUIT, OPEN, failed, DESCRIBE], "macOS ended it");
+    assert.equal(machine.sleeps.filter(ms => ms === 1_000).length, 120);
+    // Still the old version each time: three starts are the limit.
+    nextPending(false);
+    machine.onOpen = () => { };
+    Object.assign(machine, { running: true, runs: [] });
+    rmSync(state("repatch-asked-version"));
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions().slice(3), [QUIT, OPEN, QUIT, OPEN, QUIT, OPEN, failed, DESCRIBE]);
+});
+
+test("repatch: under the launcher, a Discord that doesn't quit for that first start is left as it is", async () => {
+    nextPending(false);
+    machine.quits = false;
+    await main("run");
+    assert.deepEqual(actions().slice(3), [QUIT, STILL_RUNNING, DESCRIBE]);
+});
+
+test("repatch: under the launcher, a Discord restarted while the question is open is patched without another start", async () => {
+    nextPending(false);
+    machine.onDialog = () => void (machine.processes = started("0.0.427"));
+    await main("run");
+    assert.deepEqual(actions().slice(3), [QUIT, `open ${HELPER()}`, DESCRIBE]);
+});
+
+test("repatch: under the launcher, a Discord the user closes after that first start is patched, as it did start", async () => {
+    nextPending(false);
+    machine.onOpen = () => {
+        machine.processes = started("0.0.427");
+        machine.onSleep = () => void Object.assign(machine, { processes: [], running: false });
+    };
+    await main("run");
+    assert.deepEqual(actions().slice(3), [QUIT, OPEN, "pnpm check-discord", `open ${HELPER()}`, DESCRIBE]);
 });
 
 test("os: each system has its module, and any other fails saying which ones work", async () => {
@@ -382,25 +446,41 @@ test("repatch: on a patched Discord it only notes the version, at once, and asks
 
 test("repatch: an update that lost the patch waits for the app to settle, checks it, asks, and on yes quits Discord and opens the helper", async () => {
     await main("run");
-    assert.deepEqual(machine.runs, [...UP_TO_QUESTION, "pgrep", 'osascript -e quit app "Discord"', "pgrep", `open ${HELPER()}`, DESCRIBE]);
+    assert.deepEqual(machine.runs, [...UP_TO_QUESTION, ...PATCHED(), DESCRIBE]);
     assert.deepEqual(machine.sleeps, [30_000]);
     assert.deepEqual([...machine.cwds], [REPO]);
     // Only what the script reads is captured; the rest, pnpm's output included, goes to the log.
     assert.deepEqual(machine.piped, ["git", "osascript", "git"]);
-    assert.equal(readFileSync(SEEN(), "utf8"), "0.0.422");
+    assert.equal(existsSync(SEEN()), false, "seen once patched, so a patch that fails is tried again");
     assert.deepEqual(logged.mock.calls, [["Discord 0.0.422 lost the patch"]]);
 });
 
-test("repatch: with Discord closed it opens the helper without quitting Discord", async () => {
+test("repatch: with Discord closed there is nothing to cut: it patches without asking, and leaves Discord closed", async () => {
     machine.running = false;
     await main("run");
-    assert.deepEqual(machine.runs.slice(UP_TO_QUESTION.length), ["pgrep", "pgrep", `open ${HELPER()}`, DESCRIBE]);
+    assert.deepEqual(machine.runs, [...UP_TO_QUESTION.slice(0, 3), "pgrep", "pgrep", "pgrep", `open ${HELPER()}`, DESCRIBE]);
+    machine.runs = [];
+    vi.resetModules();
+    await main("apply");
+    assert.deepEqual(machine.runs, ["pnpm build", "pnpm inject", DONE]);
+    assert.equal(existsSync(KEEP_CLOSED()), false, "the next apply reopens it");
+});
+
+test("repatch: an open Discord reopens though an earlier check on a closed one never got to apply", async () => {
+    machine.running = false;
+    await main("run");
+    assert.equal(existsSync(KEEP_CLOSED()), true);
+    machine.running = true;
+    vi.resetModules();
+    await main("run");
+    assert.equal(existsSync(KEEP_CLOSED()), false);
 });
 
 test("repatch: the helper's apply rebuilds, patches and reopens Discord, and says so", async () => {
     await main("apply");
-    assert.deepEqual(machine.runs, ["pnpm build", "pnpm inject", "open -a Discord", DONE]);
+    assert.deepEqual(machine.runs, ["pnpm build", "pnpm inject", OPEN, DONE]);
     assert.deepEqual(machine.piped, []);
+    assert.equal(readFileSync(SEEN(), "utf8"), "0.0.422", "a patch removed by hand stays removed");
 });
 
 test("repatch: a failed build patches nothing, a failed patch says so and points to the permission, and Discord reopens either way", async () => {
@@ -413,6 +493,31 @@ test("repatch: a failed build patches nothing, a failed patch says so and points
         assert.deepEqual(machine.runs, [...expected, "open -a Discord", failure(
             `No se ha podido volver a parchear Discord: ha fallado pnpm ${step}. Mira ${LOG()}. Si dice EPERM, `
             + `activa «${NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps.`)], step);
+        assert.equal(existsSync(SEEN()), false, "so the check tries again");
+    }
+});
+
+test("repatch: with Discord closed, a patch that keeps failing is tried on every check and told once", async () => {
+    Object.assign(machine, { running: false, inject: false });
+    const applied = [];
+    for (let check = 0; check < 2; check++) {
+        for (const command of ["run", "apply"]) {
+            machine.runs = [];
+            vi.resetModules();
+            await main(command);
+        }
+        applied.push(machine.runs.length);
+    }
+    assert.deepEqual(applied, [3, 2], "build, inject and, the first time, the dialog");
+});
+
+test("repatch: a patch that fails after the user's yes is told every time, as they wait for it", async () => {
+    machine.inject = false;
+    for (let time = 0; time < 2; time++) {
+        machine.runs = [];
+        vi.resetModules();
+        await main("apply");
+        assert.match(machine.runs.at(-1), /ha fallado pnpm inject/, `time ${time + 1}`);
     }
 });
 
@@ -422,57 +527,97 @@ test("repatch: an apply that fails tells the user in a dialog and fails with the
     assert.deepEqual(machine.runs.at(-1), failure(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
 });
 
-test("repatch: on «Ahora no», or a dialog that can't show, it touches nothing and logs why", async () => {
+test("repatch: on «Ahora no», or a dialog that can't show, it touches nothing, logs why and doesn't ask about that version again", async () => {
     machine.answer = false;
     await main("run");
     assert.deepEqual(machine.runs, [...UP_TO_QUESTION, DESCRIBE]);
     assert.deepEqual(logged.mock.calls.at(-1), ["Declined: execution error: User canceled. (-128)"]);
-});
-
-test("repatch: a version already seen asks nothing again, so a declined one or a patch removed by hand stays quiet", async () => {
-    machine.answer = false;
-    await main("run");
     machine.runs = [];
     vi.resetModules();
     await main("run");
-    assert.deepEqual(machine.runs, [DESCRIBE]);
+    assert.deepEqual(machine.runs, ["pgrep", DESCRIBE]);
+});
+
+test("repatch: after «Ahora no», it patches once Discord is closed, and asks nothing if Discord opens meanwhile", async () => {
+    machine.answer = false;
+    await main("run");
+    Object.assign(machine, { running: false, runs: [], onCheck: () => void (machine.running = true) });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions(), ["git status --porcelain", "pnpm check-discord", DESCRIBE], "opened during the check");
+    Object.assign(machine, { running: false, runs: [], onCheck: () => { } });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions(), ["git status --porcelain", "pnpm check-discord", `open ${HELPER()}`, DESCRIBE]);
+});
+
+test("repatch: a patch removed by hand from a version it has seen patched stays removed, with Discord open or closed", async () => {
+    machine.patched = true;
+    await main("run");
+    for (const running of [true, false]) {
+        Object.assign(machine, { patched: false, running, runs: [] });
+        vi.resetModules();
+        await main("run");
+        assert.deepEqual(machine.runs, [DESCRIBE]);
+    }
 });
 
 test("repatch: a new version after a seen one asks again", async () => {
     await main("run");
-    Object.assign(machine, { version: "0.0.423", runs: [] });
+    Object.assign(machine, { version: "0.0.423", running: true, runs: [] });
     vi.resetModules();
     await main("run");
-    assert.equal(machine.runs[2], DIALOG.replace("0.0.422", "0.0.423"));
-    assert.equal(readFileSync(SEEN(), "utf8"), "0.0.423");
+    assert.equal(machine.runs[3], DIALOG.replace("0.0.422", "0.0.423"));
 });
 
-test("repatch: a Discord patched while the update settles asks nothing", async () => {
-    machine.onSleep = () => void (machine.patched = true);
-    await main("run");
-    assert.deepEqual(machine.runs, [DESCRIBE]);
+test("repatch: a Discord patched by hand while the check runs is left alone, and asks nothing unless it already has", async () => {
+    const patch = () => void (machine.patched = true);
+    /** @type {[string, string[]][]} */
+    const moments = [["onSleep", []], ["onCheck", UP_TO_QUESTION.slice(0, 2)], ["onDialog", UP_TO_QUESTION]];
+    for (const [moment, runs] of moments) {
+        Object.assign(machine, { patched: false, runs: [], onSleep: () => { }, onCheck: () => { }, [moment]: patch });
+        rmSync(SEEN(), { force: true });
+        vi.resetModules();
+        await main("run");
+        assert.deepEqual(machine.runs, [...runs, DESCRIBE], moment);
+    }
 });
 
-test("repatch: with uncommitted changes it doesn't check or ask, and says to review them", async () => {
+test("repatch: with uncommitted changes it doesn't check or ask, says once that it waits for them, and goes on when they are committed", async () => {
     machine.dirty = " M mod/src/main.ts\n";
     await main("run");
-    assert.deepEqual(machine.runs, ["git status --porcelain", failure(
-        "Discord se ha actualizado a 0.0.422 y ha perdido el parche, pero el repo tiene cambios sin commit. Revísalos y ejecuta pnpm inject."), DESCRIBE]);
+    assert.deepEqual(machine.runs, ["git status --porcelain", failure("Discord se ha actualizado a 0.0.422 y ha perdido el parche, pero el repo "
+        + "tiene cambios sin commit. Cuando no los tenga, seguiré yo."), DESCRIBE]);
+    machine.runs = [];
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(machine.runs, ["git status --porcelain", DESCRIBE]);
+    Object.assign(machine, { dirty: "", runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(machine.runs.slice(0, 4), UP_TO_QUESTION);
 });
 
-test("repatch: when pnpm check-discord fails it doesn't ask, and says where to look", async () => {
+test("repatch: when pnpm check-discord fails it doesn't ask, says once where to look, and goes on when it passes", async () => {
     machine.check = false;
     await main("run");
-    assert.deepEqual(machine.runs.slice(2), [failure("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
-        + `Mira ${LOG()} y adapta mod/ (AGENTS.md, «When Discord updates»).`), DESCRIBE]);
+    assert.deepEqual(machine.runs.slice(2), [NO_FIT("0.0.422"), DESCRIBE]);
+    machine.runs = [];
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(machine.runs.slice(2), [DESCRIBE]);
+    Object.assign(machine, { check: true, runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(machine.runs.slice(0, 4), UP_TO_QUESTION);
 });
 
 test("repatch: a Discord that doesn't quit in 30 s is left unpatched, and a dialog says so", async () => {
     machine.quits = false;
     await main("run");
     const after = machine.runs.slice(UP_TO_QUESTION.length);
-    assert.deepEqual(after.slice(-2), [failure("Discord no se ha cerrado, así que no lo he vuelto a parchear. Ciérralo y ejecuta pnpm inject."), DESCRIBE]);
-    assert.equal(after.filter(run => run === "pgrep").length, 32);
+    assert.deepEqual(after.slice(-2), [STILL_RUNNING, DESCRIBE]);
+    assert.equal(after.filter(run => run === "pgrep").length, 33);
     assert.deepEqual(machine.sleeps, [30_000, ...Array(30).fill(1_000)]);
 });
 
@@ -486,9 +631,8 @@ test("repatch: a run that fails tells the user in a dialog and fails with the ca
 test("repatch: a failure whose dialog doesn't show is a notification instead, and the log says why", async () => {
     Object.assign(machine, { check: false, answer: false });
     await main("run");
-    const text = "Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
-        + `Mira ${LOG()} y adapta mod/ (AGENTS.md, «When Discord updates»).`;
-    assert.deepEqual(machine.runs.slice(2), [failure(text), notification(text), DESCRIBE]);
+    assert.deepEqual(machine.runs.slice(2), [NO_FIT("0.0.422"), NO_FIT("0.0.422").replace("display dialog", "display notification")
+        .replace(/ buttons .*/, ""), DESCRIBE]);
     assert.deepEqual(logged.mock.calls.at(-1), ["Dialog not shown or closed: execution error: User canceled. (-128)"]);
 });
 
@@ -531,8 +675,15 @@ test("update: a clone at a release offers the newest release with its notes, and
     Object.assign(machine, AT_RELEASE);
     await main("run");
     assert.deepEqual(machine.runs, [...UP_TO_UPDATE, "git checkout --quiet v0.10.0", ...SET_UP,
-        "pgrep", 'osascript -e quit app "Discord"', "pgrep", `open ${HELPER()}`]);
+        ...PATCHED()]);
     assert.deepEqual(logged.mock.calls, [["Updating v0.2.2 to v0.10.0"]]);
+});
+
+test("update: a Discord that doesn't quit keeps the old patch, and a dialog says how to finish", async () => {
+    Object.assign(machine, AT_RELEASE, { quits: false });
+    await main("run");
+    assert.equal(machine.runs.at(-1), failure("La versión nueva de agent-chat-bridge está instalada, pero Discord no se ha cerrado y sigue con la "
+        + "anterior. Ciérralo y ejecuta pnpm repatch apply."));
 });
 
 test("update: each release is offered once, so a declined one stays quiet", async () => {
@@ -650,8 +801,8 @@ test("repatch: a first install builds the helper, writes and loads the LaunchAge
     assert.equal(existsSync(join(HELPER(), "Contents", "MacOS", NAME)), true);
     assert.equal(existsSync(join(HELPER(), "Contents", "MacOS", "applet")), false);
     assert.deepEqual(logged.mock.calls, [
-        ["Instalado: al actualizarse Discord, se te preguntará si volver a parchearlo, y al salir una versión nueva "
-            + `de agent-chat-bridge, si instalarla. El registro está en ${LOG()}.`],
+        ["Instalado: al actualizarse Discord, se volverá a parchear, y si está abierto se te preguntará antes. Al salir una "
+            + `versión nueva de agent-chat-bridge, se te preguntará si instalarla. El registro está en ${LOG()}.`],
         [`Falta un paso: arrastra «${NAME}», que te he mostrado en el Finder, a Ajustes → Privacidad y seguridad → `
             + "Gestión de las apps, que te he abierto, y actívala. Sin ese permiso, macOS no la deja parchear Discord."]
     ]);
@@ -694,7 +845,7 @@ test("repatch: the helper's and the LaunchAgent's scripts run apply and run from
     }
 });
 
-test("repatch: install writes the LaunchAgent that runs the check at login, when Discord changes and daily", async () => {
+test("repatch: install writes the LaunchAgent that runs the check at login, when Discord changes and hourly", async () => {
     await main("install");
     assert.deepEqual(machine.piped, ["launchctl", "osacompile", "plutil", "plutil", "plutil", "codesign"]);
     assert.equal(readFileSync(PLIST(), "utf8"), `<?xml version="1.0" encoding="UTF-8"?>
@@ -708,7 +859,7 @@ test("repatch: install writes the LaunchAgent that runs the check at login, when
     <key>WatchPaths</key>
     <array><string>/Applications</string><string>/Applications/Discord.app/Contents/Resources</string><string>${dirname(APP_STATE())}</string><string>${APP_STATE()}</string></array>
     <key>RunAtLoad</key><true/>
-    <key>StartInterval</key><integer>86400</integer>
+    <key>StartInterval</key><integer>3600</integer>
     <key>StandardOutPath</key><string>${LOG()}</string>
     <key>StandardErrorPath</key><string>${LOG()}</string>
 </dict>
@@ -803,13 +954,11 @@ afterEach(() => {
 });
 const EXE = () => join(machine.home, "agent-chat-bridge");
 const STATE_DIR = () => join(machine.home, "Library", "Application Support", "agent-chat-bridge");
-const exeQuestion = QUESTION.replaceAll("pnpm", "agent-chat-bridge");
 
 test("repatch, executable: an update that lost the patch is checked by its own command, with no clone to look at, and asks", async () => {
     asExecutable();
     await main("run");
-    assert.deepEqual(machine.runs, [`${EXE()} check-discord`, DIALOG.replace(JSON.stringify(QUESTION), JSON.stringify(exeQuestion)),
-        "pgrep", 'osascript -e quit app "Discord"', "pgrep", `open ${HELPER()}`]);
+    assert.deepEqual(machine.runs, [`${EXE()} check-discord`, ...UP_TO_QUESTION.slice(2), ...PATCHED()]);
     assert.deepEqual([...machine.cwds], [undefined], "it runs from no clone");
 });
 
@@ -817,9 +966,8 @@ test("repatch, executable: a failed check says a new release will adapt the patc
     asExecutable();
     machine.check = false;
     await main("run");
-    assert.deepEqual(machine.runs.at(-1), failure("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código. "
-        + "Discord funciona sin los plugins hasta que una versión nueva de agent-chat-bridge lo adapte, que se te ofrecerá aquí. "
-        + `Mira ${LOG()}.`));
+    assert.deepEqual(machine.runs.at(-1), failure("Discord se ha actualizado a 0.0.422 y el parche ya no encaja con su código, así que funciona sin los plugins. "
+        + "Una versión nueva de agent-chat-bridge lo adaptará, y se te ofrecerá aquí."));
 });
 
 test("repatch, executable: apply unpacks the files it carries, patches with its own command and reopens Discord", async () => {
@@ -884,7 +1032,7 @@ test("update, executable: a newer release is offered once with its notes; on yes
     await import("../scripts/release-key.mjs");
     await publish("v99.0.0");
     await main("run");
-    assert.deepEqual(machine.runs, [updateDialog("v99.0.0"), "pgrep", 'osascript -e quit app "Discord"', "pgrep", `open ${HELPER()}`]);
+    assert.deepEqual(machine.runs, [updateDialog("v99.0.0"), ...PATCHED()]);
     assert.equal(readFileSync(exe, "utf8"), "new");
     assert.deepEqual([`${exe}.new`, `${exe}.old`].filter(existsSync), [], "outside Windows the rename replaces it, leaving nothing");
     assert.equal(machine.downloads.length, 2);

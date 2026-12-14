@@ -10,11 +10,11 @@ What differs between macOS, Windows and Linux lives in one place per side, and e
 - `plugins/shared/run.ts` (`claudeProcess`): where `claude` is and the environment it runs with.
 - `scripts/os/`: one module per system with the same exports (where Discord is, running, whether it can be patched
   yet, quit and open it, dialogs and notices, how pnpm and the patch run, and the scheduler of `pnpm repatch`), chosen
-  by `scripts/os/index.mjs`;
-  `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what Windows and Linux share (Discord installs
-  itself into the user's folder, one `app-<version>` per update, and starts the newest). On macOS, since Discord
-  0.0.424, `/Applications` holds a launcher that starts the `app-<version>` its install state names (`darwin.mjs`),
-  which is patched only once Discord has run from it unpatched («When Discord updates»). A new difference goes into each module, never into a caller.
+  by `scripts/os/index.mjs`; `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what all three do
+  (Discord installs itself into the user's folder, one `app-<version>` per update, and starts the newest). On macOS,
+  since Discord 0.0.424, `/Applications` holds only a launcher (`darwin.mjs`), and a new `app-<version>` is patched
+  only once Discord has run from it unpatched («When Discord updates»). A new difference goes into each module, never
+  into a caller.
 - Dictation runs only on Apple Silicon Macs (`dictation/src/platform.ts`).
 
 ## Guiding principle
@@ -58,7 +58,7 @@ No new code reaches Discord without a review first (see «Review»). When in dou
   `pnpm links` links the skill into `~/.claude/skills/` and the CLI into `~/.local/bin/`.
 - `scripts/inject.mjs`: the patcher. Renames `app.asar` to `_app.asar` and writes a loader `app.asar`, built by
   `scripts/asar.mjs`. `scripts/discord-app.mjs` holds the patch's paths and Discord's version (its
-  `build_info.json`), on every system, which it shares with `scripts/repatch.mjs`, the offer to re-patch after an
+  `build_info.json`), on every system, which it shares with `scripts/repatch.mjs`, the re-patch after an
   update («When Discord updates»), and `pnpm check-discord`.
 - `scripts/bundle.mjs`: whether this runs from a clone or as the release's single executable (a Node single
   executable application), and where the files are: the clone's, or the ones the executable carries, unpacked into
@@ -84,7 +84,7 @@ No new code reaches Discord without a review first (see «Review»). When in dou
   showing no content; `smoke-os.mjs` runs the system's side for real (`pnpm smoke-os`); the last runs the real
   dictation worker.
 - `scripts/check-discord/`: `pnpm check-discord`, on `node --test` too, which the scheduled re-patch runs before it
-  asks. `code.mjs` finds the patches and the pieces of `mod/` in the Discord code of its HTTP cache (`cache.mjs`),
+  patches. `code.mjs` finds the patches and the pieces of `mod/` in the Discord code of its HTTP cache (`cache.mjs`),
   without running it or reading the API responses the cache also holds, and `css.mjs` measures there the contrast of
   what `mod/` colours in every Discord theme. They read `mod/`'s and the plugins' sources where `scripts/bundle.mjs`
   says the files are.
@@ -133,8 +133,8 @@ Defined in `package.json`.
   Discord version the app loaded; Discord need not be open. Run it after a change to `mod/`'s or the plugins' colours.
 - `pnpm inject` / `pnpm uninject`: patch (or re-patch) Discord with `mod/`, or remove the patch. Discord closed.
   After `pnpm build`, restarting Discord is enough: the loader reads `mod/dist/` on every start.
-- `pnpm repatch install` / `pnpm repatch uninstall`: add or remove the scheduled check that offers to re-patch Discord
-  after an update («When Discord updates») and each new release (README, «Update»): to the executable, its signed
+- `pnpm repatch install` / `pnpm repatch uninstall`: add or remove the scheduled check that re-patches Discord
+  after an update («When Discord updates») and offers each new release (README, «Update»): to the executable, its signed
   executable; to a clean clone at a release tag, the tag. A development clone, off a release tag, is never updated.
 - `pnpm release <x.y.z>`: the release from main (`scripts/release.mjs`): the gate, the audit,
   `pnpm check-discord` and a fresh clone installed and tested, the worker, `pnpm smoke-dictation` and this system's
@@ -214,23 +214,30 @@ review: do not patch, and ask the user.
 The update replaces Discord's app (on Windows, Linux and, since Discord 0.0.424, macOS, a new `app-<version>` folder)
 and the patch disappears; `pnpm inject`
 restores it. Then run `pnpm check-discord` and `pnpm live`.
-With `pnpm repatch install`, or the executable's `install`, a scheduled check does the first part once per Discord
-version that lost the patch (`scripts/repatch.mjs`; when it runs on each system, README «Install»). It holds to the
-review of a re-patch without changes: with a clean tree (in the executable, the signed release's files) and
-`check-discord` passing, it asks in a dialog, and only on a yes it quits Discord, rebuilds `mod/dist/` (in the
-executable, unpacks it), patches and reopens it. On macOS a helper app, «Reparchear Discord (agent-chat-bridge)», does
-the patching: macOS lets only an app with its App Management permission change another app, and the user grants it
-to the helper once; a new build of the helper loses it, so an install keeps the one there while its AppleScript is the
-same. Otherwise a dialog that stays until the user closes it says what failed, with the log's path (`alert` in each
-`scripts/os/` module; where it can't show, a notification instead); only a successful re-patch is a notification.
+With `pnpm repatch install`, or the executable's `install`, a scheduled check does the first part by itself
+(`scripts/repatch.mjs`; when it runs on each system, README «Install»), with the least asked of the user:
+- It holds to the review of a re-patch without changes: a clean tree (in the executable, the signed release's files) and
+  `check-discord` passing. Otherwise a dialog says what stops it, once, and it goes on by itself once that is gone.
+- Closing an open Discord can cut a call, so it needs the user's yes, one per version, which covers every step. After a
+  no, or with Discord closed, it patches a closed Discord without asking and leaves it closed. A patch removed by hand
+  (`pnpm uninject`) stays removed for that version.
+- `apply` rebuilds `mod/dist/` (in the executable, unpacks it), patches and reopens Discord. On macOS a helper app,
+  «Reparchear Discord (agent-chat-bridge)», runs it: macOS lets only an app with its App Management permission change
+  another app, and the user grants it to the helper once; a new build of the helper loses it, so an install keeps the
+  one there while its AppleScript is the same.
+- What needs the user is a dialog that stays until they close it, with the log's path where it helps (`alert` in each
+  `scripts/os/` module; where it can't show, a notification instead); a successful re-patch is only a notification.
+
 On macOS since Discord 0.0.424, Gatekeeper scans each `app-<version>` the first time it starts and keeps the result:
-patched before that start, macOS calls it damaged and won't open it, even once restored. So `pnpm inject` and the
-check patch a new version only after Discord has run from it unpatched, which they note when they see it
-(`patchBlocked` in `scripts/os/darwin.mjs`); `pnpm inject` otherwise refuses and says to restart Discord, and the check
-waits, without counting the version as seen, until Discord's updater rewrites its install state after Discord
-restarts into it. If Discord meanwhile runs unpatched, as when the updater sets up another version right after a start,
-a dialog says once per version to restart it (`runningUnpatched`). How to recover a rejected app: `docs/debugging.md`,
-«Discord's executable».
+patched before that start, macOS calls it damaged and won't open it, even once restored. So a new version is patched
+only after Discord has run from it unpatched, which is noted when Discord's helper processes are seen running from it
+(`patchBlocked` in `scripts/os/darwin.mjs`); `pnpm inject` otherwise refuses and says to restart Discord. The version
+that matters is the newest `app-<version>`: Discord moves to it on its next start, though closing it points its install
+state back at the old one. If Discord runs unpatched with a newer version pending (`runningUnpatched`), as when the
+updater sets one up right after a start, the user's yes quits it, starts the new one, checks it with `check-discord`
+and then patches it (`startUnpatched` in `scripts/repatch.mjs`); if it doesn't fit, Discord stays open in it,
+unpatched. While Discord is closed, or still runs patched, the check waits: the new version starts when the user next
+opens Discord. How to recover a rejected app: `docs/debugging.md`, «Discord's executable».
 `pnpm live` stays manual.
 If a patch or piece is no longer found (`pnpm check-discord`, or the settings modal with Discord open), find what
 changed in Discord's code (`docs/debugging.md`, method 3) and adapt `mod/`. `mod/` was first derived from Vencord

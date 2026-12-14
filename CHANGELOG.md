@@ -5,10 +5,25 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Changed
+- After a Discord update, one yes in one dialog does everything. On macOS, when Discord runs without the patch and
+  already has another version pending, which has to start once before it can be patched, that yes also restarts Discord
+  into it, checks it and patches it. The check waited in silence, so the plugins stayed missing until you restarted
+  Discord.
+- With Discord closed, the scheduled check patches it without asking, as there is no call to cut, and leaves it closed,
+  also when it installs a new release.
+- After «Ahora no», the check patches Discord once it is closed, instead of leaving it to `agent-chat-bridge inject`.
+- The check goes on by itself when what stopped it is gone: a patch that didn't fit the new Discord, one that couldn't
+  be put, or, in a clone, uncommitted changes. It says each once.
+- On macOS the check runs every hour, as on Windows and Linux, instead of daily. An install made by an earlier version
+  keeps the daily check until `agent-chat-bridge install` runs again.
+
 ### Fixed
-- On macOS, when Discord runs without the patch and already has another version pending, which can't be patched until
-  it starts, the scheduled check says in a dialog, once per version, to restart Discord. It waited in silence, so the
-  plugins stayed missing with no word of why.
+- On macOS, the check, `inject` and `check-discord` look at the version Discord will open next. With an update
+  pending, closing Discord made them patch the old version, which Discord then left for the new one, without the patch.
+- On macOS, a new Discord version counts as started only once its own code runs, so it is never patched while macOS
+  still checks it, which would make macOS reject it as damaged.
+- A Discord patched by hand while the scheduled check runs is left alone, instead of being asked about and closed again.
 
 ## [0.4.4] - 2026-12-09
 

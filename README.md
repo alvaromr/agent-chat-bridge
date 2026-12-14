@@ -86,14 +86,17 @@ Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
   app, «Reparchear Discord (agent-chat-bridge)», that needs it too: the install shows it in the Finder and opens that
   setting, where you drag it in and turn it on.
 
-After a Discord update, the patch is gone. A dialog then offers to patch it again: once the new Discord passes
-`agent-chat-bridge check-discord`, it asks, and on a yes it quits Discord, patches it and reopens it. It asks once per
-Discord version. It checks at login, when Discord changes and daily on macOS (a LaunchAgent), and at login and hourly
-on Windows (a scheduled task) and Linux (systemd user units), where Discord updates whenever it starts. On macOS,
-since Discord 0.0.424, it asks only after Discord has restarted into the new version, as macOS won't open a version
-patched before its first start; if Discord runs unpatched with another version pending, a dialog says once to restart
-it. By hand, `agent-chat-bridge inject` patches it, with Discord closed; on macOS it
-refuses a version that hasn't started yet, and says so.
+After a Discord update, the patch is gone, and the scheduled check puts it back, once the new Discord passes
+`agent-chat-bridge check-discord`. With Discord open, one dialog asks first, because it quits Discord and reopens it,
+which cuts a call: one yes does everything, and a notification says when it's done. On a no it waits for Discord to be
+closed. With Discord closed, it patches it without asking and leaves it closed. On macOS, a new version has to start
+once without the patch (Requirements): if Discord runs unpatched with one pending, the same yes starts it, checks it
+and patches it, so Discord reopens twice in a couple of minutes. If the patch doesn't fit the new Discord, Discord
+stays open without it, and a dialog says so.
+
+The check runs hourly, and also at login and, on macOS, when Discord changes: a LaunchAgent on macOS, a scheduled task
+on Windows and systemd user units on Linux. By hand, `agent-chat-bridge inject` patches Discord, with it closed; on
+macOS it refuses a version that hasn't started yet, and says so.
 
 ## Update
 The same check offers each new release once, with what changed and which Discord it was tested with: on a yes it
