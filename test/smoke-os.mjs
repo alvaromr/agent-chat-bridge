@@ -1,6 +1,6 @@
 // The system's side for real, on the machine it runs on, without Discord: the CLI reaching a socket where
 // mod/src/platform.mts puts it (a named pipe on Windows), the check of a running Discord through the system's own
-// command, and on Windows the scheduled task and the PowerShell script it runs. Run with `pnpm smoke-os`, and by CI on
+// command, and on Windows the notice that goes by itself, the scheduled task and the PowerShell script it runs. Run with `pnpm smoke-os`, and by CI on
 // Windows and Linux (.github/workflows/ci.yml), the systems no one runs it on by hand
 // (docs/decisions/windows-linux-untested.md). It serves no Discord data: the socket answers an empty list.
 import assert from "node:assert/strict";
@@ -54,6 +54,10 @@ test("smoke: the system's check of a running Discord answers", () => {
 
 test("smoke: on CI's machine no Discord is found where the system's module looks", { skip: !CI }, () => {
     assert.equal(system.resources(), null);
+});
+
+test("smoke: on Windows the notice's PowerShell runs", { skip: !CI || process.platform !== "win32" }, () => {
+    assert.equal(system.notify("Discord vuelve a estar parcheado: «prueba»"), true);
 });
 
 test("smoke: on Windows the scheduled task is created and removed, and its script is valid PowerShell", { skip: !CI || process.platform !== "win32" }, () => {

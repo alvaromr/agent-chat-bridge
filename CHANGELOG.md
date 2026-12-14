@@ -17,6 +17,7 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
   be put, or, in a clone, uncommitted changes. It says each once.
 - On macOS the check runs every hour, as on Windows and Linux, instead of daily. An install made by an earlier version
   keeps the daily check until `agent-chat-bridge install` runs again.
+- On Windows, the notice of a successful re-patch goes by itself, instead of waiting for a click.
 
 ### Fixed
 - On macOS, the check, `inject` and `check-discord` look at the version Discord will open next. With an update

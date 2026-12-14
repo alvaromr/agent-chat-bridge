@@ -118,17 +118,20 @@ test("win32: pnpm runs through cmd.exe, Discord is ended and started through Upd
     assert.equal(system.permissionHint, "");
 });
 
-test("win32: notices and questions are message boxes, the text passed apart from the command; the question names the choice", async () => {
+test("win32: a notice goes by itself and a question is a message box that names the choice, the text passed apart from the command", async () => {
     const system = await win32();
-    system.notify("hecho");
+    assert.equal(system.notify("hecho"), true);
     assert.deepEqual(system.ask("¿Parcheo?", "Cerrar y parchear"), { ok: true, reason: "" });
     machine.answers["powershell.exe"] = false;
     assert.deepEqual(system.ask("¿Parcheo?", "Cerrar y parchear"), { ok: false, reason: "No" });
     assert.deepEqual(machine.texts, ["hecho", "¿Parcheo?\n\nCerrar y parchear?", "¿Parcheo?\n\nCerrar y parchear?"]);
     const box = buttons => "powershell.exe -NoProfile -Command Add-Type -AssemblyName System.Windows.Forms; if ([System.Windows.Forms.MessageBox]::Show("
         + `$env:ACB_TEXT, 'agent-chat-bridge', '${buttons}') -in 'OK','Yes') { exit 0 } else { exit 1 }`;
-    assert.deepEqual(machine.runs, [box("OK"), box("YesNo"), box("YesNo")]);
-    assert.deepEqual(machine.piped, Array(3).fill("powershell.exe"));
+    const balloon = "powershell.exe -NoProfile -Command $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; "
+        + "$icon = New-Object System.Windows.Forms.NotifyIcon; $icon.Icon = [System.Drawing.SystemIcons]::Information; $icon.Visible = $true; "
+        + "$icon.ShowBalloonTip(10000, 'agent-chat-bridge', $env:ACB_TEXT, 'Info'); Start-Sleep -Seconds 10; $icon.Dispose()";
+    assert.deepEqual(machine.runs, [balloon, box("YesNo"), box("YesNo")]);
+    assert.deepEqual(machine.piped, Array(2).fill("powershell.exe"), "a notice that fails says why in the log");
 });
 
 test("win32: what needs the user is a message box with Windows' own OK, which stays until closed", async () => {

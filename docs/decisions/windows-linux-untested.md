@@ -15,7 +15,8 @@
     logged-in Discord, such as `pnpm live`.
   - Windows, checked on every push by CI on GitHub's `windows-latest` (`.github/workflows/ci.yml`), first green on
     2026-11-16, without Discord: the unit suite; the CLI through the named pipe; `tasklist`; the lookup of Discord under
-    `%LOCALAPPDATA%`; the scheduled task created and deleted with `schtasks`, and its PowerShell script parsed. Not
+    `%LOCALAPPDATA%`; the scheduled task created and deleted with `schtasks`, and its PowerShell script parsed; since
+    0.4.5, the notice's PowerShell, run without an error, though nobody saw it show. Not
     checked: Discord itself (its paths, `Update.exe`, `taskkill`, the patch and `mod/` loading), the PowerShell
     dialogs, which need a desktop, and the task's hourly run. Those follow their documentation.
   - Linux, also on CI's `ubuntu-latest`: the unit suite, the CLI through the socket file and `pgrep`.

@@ -127,8 +127,8 @@ Defined in `package.json`.
 - `pnpm smoke-dictation`: the real dictation worker on a phrase that `say` speaks; Discord need not be open. Run it
   after a change to `dictation/src/worker.ts`, `dictation/worker/` or its packages.
 - `pnpm smoke-os`: the system's side for real, without Discord: the CLI against a socket of its own (a named pipe on
-  Windows), the check of a running Discord and, on CI's Windows machine only, the scheduled task and its PowerShell
-  script. CI runs it on Windows and Linux; run it after a change to `scripts/os/` or `mod/src/platform.mts`.
+  Windows), the check of a running Discord and, on CI's Windows machine only, a notice, the scheduled task and its
+  PowerShell script. CI runs it on Windows and Linux; run it after a change to `scripts/os/` or `mod/src/platform.mts`.
 - `pnpm check-discord`: patches, pieces and the contrast of what `mod/` colours, in every theme, against the last
   Discord version the app loaded; Discord need not be open. Run it after a change to `mod/`'s or the plugins' colours.
 - `pnpm inject` / `pnpm uninject`: patch (or re-patch) Discord with `mod/`, or remove the patch. Discord closed.

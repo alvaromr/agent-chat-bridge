@@ -37,7 +37,12 @@ function messageBox(text, buttons) {
     true, { ACB_TEXT: text });
 }
 
-export const notify = text => void messageBox(text, "OK");
+/** A notice from the tray that goes by itself, with nothing to click; whether PowerShell ran it without an error. */
+export const notify = text => exec("powershell.exe", ["-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; "
+    + "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $icon = New-Object System.Windows.Forms.NotifyIcon; "
+    + "$icon.Icon = [System.Drawing.SystemIcons]::Information; $icon.Visible = $true; "
+    + `$icon.ShowBalloonTip(10000, '${APP_NAME}', $env:ACB_TEXT, 'Info'); Start-Sleep -Seconds 10; $icon.Dispose()`],
+false, { ACB_TEXT: text }).ok;
 
 /** Whether the user chose yes. Windows' boxes have their own Yes and No buttons, so the question names the choice. */
 export function ask(question, yes) {
