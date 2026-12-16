@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-16
+
+Tested with Discord 0.0.427 for macOS, stable web client build 695694.
+
 ### Changed
 - On Windows, where security software or a policy blocks scheduled tasks, the check starts at each sign-in and repeats
   every hour while the session is open, instead of not running at all; `install` says so. `uninstall` removes it, and
