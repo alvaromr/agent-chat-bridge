@@ -142,7 +142,9 @@ export function startAtSignIn(/** @type {string} */ state) {
     const run = runPath(state);
     const signIn = signInPath(state);
     writeFileSync(signIn, `while (Test-Path -LiteralPath ${psString(run)}) {\n    & ${psString(run)}\n    Start-Sleep -Seconds 3600\n}\n`);
-    const written = powershell(`Set-ItemProperty -Path '${RUN_KEY}' -Name $env:ACB_NAME -Value $env:ACB_VALUE`, { ACB_NAME: TASK, ACB_VALUE: hidden(signIn) });
+    // A new account may lack the Run key; New-Item -Force on one that exists would empty it, hence the Test-Path.
+    const written = powershell(`if (-not (Test-Path -Path '${RUN_KEY}')) { [void](New-Item -Path '${RUN_KEY}' -Force) }; `
+        + `Set-ItemProperty -Path '${RUN_KEY}' -Name $env:ACB_NAME -Value $env:ACB_VALUE`, { ACB_NAME: TASK, ACB_VALUE: hidden(signIn) });
     if (!written.ok) rmSync(signIn);
     return written;
 }

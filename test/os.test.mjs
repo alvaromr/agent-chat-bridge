@@ -196,6 +196,7 @@ test("win32: what needs the user is a message box with Windows' own OK, which st
 const RUN_KEY = "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'";
 /** What PowerShell runs to add or remove the Run value, its name and command passed apart from the commands. */
 const SET_RUN = "powershell.exe -NoProfile -Command $ErrorActionPreference = 'Stop'; "
+    + `if (-not (Test-Path -Path ${RUN_KEY})) { [void](New-Item -Path ${RUN_KEY} -Force) }; `
     + `Set-ItemProperty -Path ${RUN_KEY} -Name $env:ACB_NAME -Value $env:ACB_VALUE`;
 const REMOVE_RUN = "powershell.exe -NoProfile -Command $ErrorActionPreference = 'Stop'; "
     + `if ($null -ne (Get-ItemProperty -Path ${RUN_KEY} -Name $env:ACB_NAME -ErrorAction SilentlyContinue)) `

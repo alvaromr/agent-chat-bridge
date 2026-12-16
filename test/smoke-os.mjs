@@ -88,7 +88,8 @@ const runValue = () => exec("powershell.exe", ["-NoProfile", "-Command",
 test("smoke: on Windows the sign-in fallback's Run value is written and removed, and its script is valid PowerShell", { skip: !CI || process.platform !== "win32" }, () => {
     const state = mkdtempSync(join(tmpdir(), "smoke-os-"));
     try {
-        assert.ok(startAtSignIn(state).ok, "the Run value wasn't written");
+        const written = startAtSignIn(state);
+        assert.ok(written.ok, `the Run value wasn't written: ${written.stderr}`);
         const script = join(state, "repatch-signin.ps1");
         assert.ok(runValue().endsWith(`-File "${script}"`), `the Run value is ${runValue()}`);
         const parsed = exec("powershell.exe", ["-NoProfile", "-Command", "$errors = $null; "
