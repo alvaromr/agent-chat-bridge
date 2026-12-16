@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Tested with Discord 0.0.427 for macOS, stable web client build 695694.
+
 ### Changed
 - Windows, 64-bit, is no longer experimental: a user installed and used agent-chat-bridge there, everything but
   Dictation, which stays on Apple Silicon Macs. Linux stays experimental.
