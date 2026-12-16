@@ -24,7 +24,11 @@ const TEXT = {
     redirected: (/** @type {string} */ dir, /** @type {string} */ copy) => "Windows no deja que este programa escriba "
         + `en ${dir}: lo guarda en ${copy}, la copia privada de la app empaquetada desde la que lo ejecutas (como la app `
         + "de Claude), y Discord no la ve. No se ha cambiado nada en Discord. Repite el comando en una PowerShell "
-        + "abierta desde el menú Inicio; esa copia puedes borrarla."
+        + "abierta desde el menú Inicio; esa copia puedes borrarla.",
+    atSignIn: (/** @type {string} */ reason) => "No se ha podido crear la tarea que comprueba Discord cada hora "
+        + `(schtasks: ${reason}); el software de seguridad o una directiva de Windows pueden bloquearlo. En su lugar, la `
+        + "comprobación arrancará cada vez que inicies sesión en Windows y se repetirá cada hora mientras la sesión siga "
+        + "abierta, empezando en tu próximo inicio de sesión."
 };
 
 export const resources = () => newestResources(DISCORD);
@@ -68,9 +72,9 @@ function redirectedFrom(/** @type {string} */ dir, /** @type {string} */ kind, /
 
 export const logFile = (/** @type {string} */ state) => join(state, "repatch.log");
 export const permissionHint = "";
-/** Why the scheduler may refuse, as a user saw it on 2026-12-16 (docs/decisions/linux-untested.md). */
-export const schedulerHint = "Un antivirus puede bloquear schtasks.exe, el programa de Windows que la crea: pide que lo "
-    + "permita.";
+/** Why neither the task nor the Run value may be set up: Windows lets security software and policies block both. */
+export const schedulerHint = "El software de seguridad o una directiva de Windows pueden bloquear schtasks.exe y "
+    + "PowerShell, que la preparan: pide que los permitan.";
 /** Only macOS rejects an app patched before its first start (darwin.mjs): here Discord can be patched at once. */
 export const patchBlocked = () => null;
 /** Asked only while the patch is blocked, which it never is here. */
@@ -117,29 +121,69 @@ export function alert(text) {
 export const runApply = (/** @type {{ apply: () => void }} */ agent) => agent.apply();
 
 const runPath = state => join(state, "repatch-run.ps1");
+const signInPath = state => join(state, "repatch-signin.ps1");
 /** A text PowerShell reads as it is. */
 const psString = text => `'${text.replaceAll("'", "''")}'`;
+/** The command that runs a script in a hidden PowerShell, as the task and the Run value hold it. */
+const hidden = script => `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${script}"`;
+/** Where Windows keeps what starts at the user's sign-in, which the user can write without being an administrator. */
+const RUN_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+/** Runs PowerShell commands that stop at their first error, with `env` added; whether they ran, and why not. */
+const powershell = (/** @type {string} */ commands, /** @type {Record<string, string>} */ env) =>
+    exec("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; ${commands}`], true, env);
+
+/**
+ * The scheduler's fallback where schtasks is blocked: a Run value that starts, at each sign-in, a hidden PowerShell
+ * that runs the check and then again every hour, until the session ends or uninstall removes the check's script.
+ * PowerShell, which Microsoft signs, writes the value. Whether it was written, and why not.
+ */
+export function startAtSignIn(/** @type {string} */ state) {
+    const run = runPath(state);
+    const signIn = signInPath(state);
+    writeFileSync(signIn, `while (Test-Path -LiteralPath ${psString(run)}) {\n    & ${psString(run)}\n    Start-Sleep -Seconds 3600\n}\n`);
+    const written = powershell(`Set-ItemProperty -Path '${RUN_KEY}' -Name $env:ACB_NAME -Value $env:ACB_VALUE`, { ACB_NAME: TASK, ACB_VALUE: hidden(signIn) });
+    if (!written.ok) rmSync(signIn);
+    return written;
+}
+
+/** Removes the Run value, if there, and its script. */
+export function stopAtSignIn(/** @type {string} */ state) {
+    const removed = powershell(`if ($null -ne (Get-ItemProperty -Path '${RUN_KEY}' -Name $env:ACB_NAME -ErrorAction SilentlyContinue)) `
+        + `{ Remove-ItemProperty -Path '${RUN_KEY}' -Name $env:ACB_NAME }`, { ACB_NAME: TASK });
+    if (!removed.ok) throw new Error(`PowerShell couldn't remove the Run value ${TASK}: ${removed.stderr.trim()}`);
+    rmSync(signInPath(state), { force: true });
+}
 
 /**
  * Writes the script and the hourly task that runs it hidden; Discord updates whenever it starts, so an hour is the
- * longest it stays unpatched.
+ * longest it stays unpatched. Where schtasks is blocked, as security software or a policy may do, the Run value instead
+ * (`startAtSignIn`), and the user reads what changes; a fallback left by an earlier install goes once the task is there.
  * @param {{ state: string, command: string[], path: string, log: string }} agent
  */
 export function installAgent(agent) {
     const run = runPath(agent.state);
-    // The task first, so that a schtasks an antivirus blocks leaves no script behind; its first run is an hour away.
-    const command = `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${run}"`;
-    const created = exec("schtasks", ["/Create", "/F", "/SC", "HOURLY", "/TN", TASK, "/TR", command], true);
-    if (!created.ok) throw new Error(`schtasks couldn't create ${TASK}: ${created.stderr.trim()}`);
+    const created = exec("schtasks", ["/Create", "/F", "/SC", "HOURLY", "/TN", TASK, "/TR", hidden(run)], true);
+    const blocked = created.stderr.trim();
+    if (created.ok) {
+        stopAtSignIn(agent.state);
+    } else {
+        const signIn = startAtSignIn(agent.state);
+        if (!signIn.ok) {
+            throw new Error(`schtasks couldn't create ${TASK}: ${blocked}; nor could PowerShell write the Run value: `
+                + signIn.stderr.trim());
+        }
+    }
     writeFileSync(run, (REPO ? `Set-Location ${psString(REPO)}\n` : "") + `$env:PATH = ${psString(agent.path)}\n`
         + `& ${[...agent.command, "run"].map(psString).join(" ")} *>> ${psString(agent.log)}\n`);
-    return [];
+    return created.ok ? [] : [TEXT.atSignIn(blocked)];
 }
 
-/** Removes the task and its script. */
+/** Removes the task, the Run value and their scripts. */
 export function uninstallAgent(/** @type {{ state: string }} */ agent) {
     if (exec("schtasks", ["/Query", "/TN", TASK], true).ok && !exec("schtasks", ["/Delete", "/F", "/TN", TASK]).ok)
         throw new Error(`schtasks couldn't delete ${TASK}`);
+    stopAtSignIn(agent.state);
     rmSync(runPath(agent.state), { force: true });
     return [];
 }

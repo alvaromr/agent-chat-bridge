@@ -90,11 +90,13 @@ Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
   what it starts in its container, and keeps what it writes under `%APPDATA%` in the app's private copy, which Discord
   doesn't see, so Discord would fail to start with «Cannot find module …main.js». `install` notices it, says so and
   patches nothing: run it again from a PowerShell opened from the Start menu. Claude Code in a terminal is fine.
-- On Windows, an antivirus may block `schtasks.exe`, the Windows program that creates the scheduled check (below), as
-  one company's did. `install` then patches Discord and says that the check couldn't be set up, and why. Without it,
-  each Discord update removes the patch, and the plugins with it, until you close Discord and run
-  `agent-chat-bridge inject`, and new releases aren't offered: update by hand («Update»). Once the antivirus allows
-  `schtasks.exe`, run `install` again.
+- On Windows, security software or a policy may block `schtasks.exe`, which creates the scheduled check (below).
+  `install` then starts the check at each sign-in instead, through a value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` that PowerShell writes, and repeats it every hour while the
+  session is open; it says so, and the first check runs at your next sign-in. If that is blocked too, `install`
+  patches Discord and says that no check could be set up, and why. Without one, each Discord update removes the patch,
+  and the plugins with it, until you close Discord and run `agent-chat-bridge inject`, and new releases aren't
+  offered: update by hand («Update»). Once it is allowed, run `install` again.
 - On macOS the patch needs the App Management permission (Requirements), and the scheduled re-patch runs in a helper
   app, «Reparchear Discord (agent-chat-bridge)», that needs it too: the install shows it in the Finder and opens that
   setting, where you drag it in and turn it on.
@@ -107,8 +109,9 @@ once without the patch (Requirements): if Discord runs unpatched with one pendin
 and patches it, so Discord reopens twice in a couple of minutes. If the patch doesn't fit the new Discord, Discord
 stays open without it, and a dialog says so.
 
-The check runs hourly, and also at login and, on macOS, when Discord changes: a LaunchAgent on macOS, a scheduled task
-on Windows and systemd user units on Linux. By hand, `agent-chat-bridge inject` patches Discord, with it closed; on
+The check runs hourly: a LaunchAgent on macOS, which also runs it at login and when Discord changes; a scheduled task
+on Windows, or the sign-in value above where tasks are blocked; and systemd user units on Linux, which also run it two
+minutes after login. By hand, `agent-chat-bridge inject` patches Discord, with it closed; on
 macOS it refuses a version that hasn't started yet, and says so.
 
 ## Update

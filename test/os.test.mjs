@@ -23,6 +23,7 @@ vi.mock("node:child_process", () => ({
         if (options.stdio === "pipe") machine.piped.push(command);
         if (options.env?.ACB_TEXT !== undefined) machine.texts.push(options.env.ACB_TEXT);
         if (options.env?.LC_ALL !== undefined) machine.locales.push(options.env.LC_ALL);
+        if (options.env?.ACB_NAME !== undefined) machine.values.push([options.env.ACB_NAME, options.env.ACB_VALUE]);
         if (command === machine.missing) return { error: new Error(`spawnSync ${command} ENOENT`), status: null };
         const ok = machine.answers[line] ?? machine.answers[command] ?? machine.answers[`${command} ${args[0]}`] ?? true;
         return { status: ok ? 0 : 1, stdout: options.stdio === "pipe" ? machine.stdout[command] ?? "" : null, stderr: options.stdio === "pipe" ? "why\n" : null };
@@ -40,7 +41,7 @@ vi.mock("node:fs", async original => {
 let home;
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "os-"));
-    Object.assign(machine, { home, runs: [], piped: [], texts: [], locales: [], answers: {}, stdout: {}, folders: new Map(), missing: null });
+    Object.assign(machine, { home, runs: [], piped: [], texts: [], locales: [], values: [], answers: {}, stdout: {}, folders: new Map(), missing: null });
     vi.stubEnv("LOCALAPPDATA", join(home, "Local"));
     vi.stubEnv("XDG_CONFIG_HOME", join(home, "config"));
     vi.resetModules();
@@ -95,7 +96,7 @@ test("win32: Discord's resources are the newest app folder's, by version, or non
  * `kind`, lands in the app's private copy (a junction here). Returns that copy.
  */
 function packagedApp(/** @type {string} */ dir, /** @type {"Roaming" | "Local"} */ kind) {
-    const copy = join(home, "Local", "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", kind, relative(join(home, kind), dir));
+    const copy = join(home, "Local", "Packages", "Example.PackagedApp_0123456789abc", "LocalCache", kind, relative(join(home, kind), dir));
     mkdirSync(dir, { recursive: true });
     mkdirSync(dirname(copy), { recursive: true });
     symlinkSync(dir, copy, "junction");
@@ -192,6 +193,15 @@ test("win32: what needs the user is a message box with Windows' own OK, which st
         + "if ([System.Windows.Forms.MessageBox]::Show($env:ACB_TEXT, 'agent-chat-bridge', 'OK') -in 'OK','Yes') { exit 0 } else { exit 1 }"));
 });
 
+const RUN_KEY = "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'";
+/** What PowerShell runs to add or remove the Run value, its name and command passed apart from the commands. */
+const SET_RUN = "powershell.exe -NoProfile -Command $ErrorActionPreference = 'Stop'; "
+    + `Set-ItemProperty -Path ${RUN_KEY} -Name $env:ACB_NAME -Value $env:ACB_VALUE`;
+const REMOVE_RUN = "powershell.exe -NoProfile -Command $ErrorActionPreference = 'Stop'; "
+    + `if ($null -ne (Get-ItemProperty -Path ${RUN_KEY} -Name $env:ACB_NAME -ErrorAction SilentlyContinue)) `
+    + `{ Remove-ItemProperty -Path ${RUN_KEY} -Name $env:ACB_NAME }`;
+const hiddenScript = script => `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${script}"`;
+
 test("win32: apply runs at once; install writes the script and an hourly hidden task; uninstall removes both", async () => {
     const system = await win32();
     const a = agent();
@@ -203,10 +213,55 @@ test("win32: apply runs at once; install writes the script and an hourly hidden 
     assert.deepEqual(system.uninstallAgent(a), []);
     assert.equal(existsSync(run), false);
     assert.deepEqual(machine.runs, ["apply",
-        `schtasks /Create /F /SC HOURLY /TN agent-chat-bridge-repatch /TR powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${run}"`,
-        "schtasks /Query /TN agent-chat-bridge-repatch", "schtasks /Delete /F /TN agent-chat-bridge-repatch"]);
-    assert.deepEqual(machine.piped, ["schtasks", "schtasks"], "the create's error is read, to be told");
+        `schtasks /Create /F /SC HOURLY /TN agent-chat-bridge-repatch /TR ${hiddenScript(run)}`, REMOVE_RUN,
+        "schtasks /Query /TN agent-chat-bridge-repatch", "schtasks /Delete /F /TN agent-chat-bridge-repatch", REMOVE_RUN]);
+    assert.deepEqual(machine.piped, ["schtasks", "powershell.exe", "schtasks", "powershell.exe"], "the create's error is read, to be told");
+    assert.deepEqual(machine.values, Array(2).fill(["agent-chat-bridge-repatch", undefined]));
     assert.deepEqual(system.uninstallAgent(a), [], "nothing left to remove is no error");
+});
+
+test("win32: where schtasks is blocked, a Run value starts the check at sign-in and every hour after, and says so", async () => {
+    const system = await win32();
+    machine.answers["schtasks /Create"] = false;
+    const a = agent();
+    const run = join(a.state, "repatch-run.ps1");
+    const signIn = join(a.state, "repatch-signin.ps1");
+    assert.deepEqual(system.installAgent(a), ["No se ha podido crear la tarea que comprueba Discord cada hora (schtasks: why); "
+        + "el software de seguridad o una directiva de Windows pueden bloquearlo. En su lugar, la comprobación arrancará cada "
+        + "vez que inicies sesión en Windows y se repetirá cada hora mientras la sesión siga abierta, empezando en tu próximo "
+        + "inicio de sesión."]);
+    assert.deepEqual(machine.runs.slice(1), [SET_RUN]);
+    assert.deepEqual(machine.values, [["agent-chat-bridge-repatch", hiddenScript(signIn)]]);
+    assert.equal(readFileSync(signIn, "utf8"), `while (Test-Path -LiteralPath '${run}') {\n    & '${run}'\n    Start-Sleep -Seconds 3600\n}\n`);
+    assert.equal(existsSync(run), true, "the check's script, which the loop runs");
+    machine.answers["schtasks /Query"] = false;
+    system.uninstallAgent(a);
+    assert.deepEqual([existsSync(run), existsSync(signIn), machine.runs.at(-1)], [false, false, REMOVE_RUN]);
+    delete machine.answers["schtasks /Create"];
+    system.startAtSignIn(a.state);
+    system.installAgent(a);
+    assert.deepEqual([existsSync(signIn), machine.runs.at(-1)], [false, REMOVE_RUN], "a later install that can create the task drops the fallback");
+});
+
+test("win32: install and uninstall fail when schtasks can't create or delete the task; a missing one needs no delete", async () => {
+    const system = await win32();
+    machine.answers["schtasks /Create"] = false;
+    machine.answers["powershell.exe"] = false;
+    const a = agent();
+    assert.throws(() => system.installAgent(a), {
+        message: "schtasks couldn't create agent-chat-bridge-repatch: why; nor could PowerShell write the Run value: why"
+    });
+    assert.deepEqual(readdirSync(a.state), [], "no script for a check that isn't there");
+    assert.equal(system.schedulerHint, "El software de seguridad o una directiva de Windows pueden bloquear schtasks.exe y PowerShell, "
+        + "que la preparan: pide que los permitan.");
+    assert.throws(() => system.uninstallAgent(agent()), { message: "PowerShell couldn't remove the Run value agent-chat-bridge-repatch: why" });
+    machine.answers["powershell.exe"] = true;
+    machine.answers["schtasks /Delete"] = false;
+    assert.throws(() => system.uninstallAgent(agent()), { message: "schtasks couldn't delete agent-chat-bridge-repatch" });
+    machine.answers["schtasks /Query"] = false;
+    machine.runs = [];
+    assert.deepEqual(system.uninstallAgent(agent()), []);
+    assert.deepEqual(machine.runs, ["schtasks /Query /TN agent-chat-bridge-repatch", REMOVE_RUN]);
 });
 
 test("win32: from the executable, the task's script runs its repatch command, from no clone", async () => {
@@ -215,21 +270,6 @@ test("win32: from the executable, the task's script runs its repatch command, fr
     (await win32()).installAgent(a);
     assert.equal(readFileSync(join(a.state, "repatch-run.ps1"), "utf8"),
         `$env:PATH = '/bin:/it''s'\n& 'C:\\bin\\agent-chat-bridge.exe' 'repatch' 'run' *>> '${a.log}'\n`);
-});
-
-test("win32: install and uninstall fail when schtasks can't create or delete the task; a missing one needs no delete", async () => {
-    const system = await win32();
-    machine.answers["schtasks /Create"] = false;
-    const a = agent();
-    assert.throws(() => system.installAgent(a), { message: "schtasks couldn't create agent-chat-bridge-repatch: why" });
-    assert.equal(existsSync(join(a.state, "repatch-run.ps1")), false, "no script for a task that isn't there");
-    assert.equal(system.schedulerHint, "Un antivirus puede bloquear schtasks.exe, el programa de Windows que la crea: pide que lo permita.");
-    machine.answers["schtasks /Delete"] = false;
-    assert.throws(() => system.uninstallAgent(agent()), { message: "schtasks couldn't delete agent-chat-bridge-repatch" });
-    machine.answers["schtasks /Query"] = false;
-    machine.runs = [];
-    assert.deepEqual(system.uninstallAgent(agent()), []);
-    assert.deepEqual(machine.runs, ["schtasks /Query /TN agent-chat-bridge-repatch"]);
 });
 
 test("linux: the units go under ~/.config without XDG_CONFIG_HOME, and a session's variables that aren't set stay out", async () => {

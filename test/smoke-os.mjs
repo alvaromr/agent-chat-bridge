@@ -1,6 +1,7 @@
 // The system's side for real, on the machine it runs on, without Discord: the CLI reaching a socket where
 // mod/src/platform.mts puts it (a named pipe on Windows), the check of a running Discord through the system's own
-// command, and on Windows the notice that goes by itself, the scheduled task and the PowerShell script it runs. Run with `pnpm smoke-os`, and by CI on
+// command, and on Windows the notice that goes by itself, the scheduled task and the PowerShell script it runs, and the
+// sign-in Run value with its script, the fallback where scheduled tasks are blocked. Run with `pnpm smoke-os`, and by CI on
 // Windows and Linux (.github/workflows/ci.yml), the systems no one runs it on by hand
 // (docs/decisions/linux-untested.md). It serves no Discord data: the socket answers an empty list.
 import assert from "node:assert/strict";
@@ -17,6 +18,7 @@ import { APP_NAME } from "../mod/src/name.mts";
 import { appDataDir, isPipe, socketPath } from "../mod/src/platform.mts";
 import { exec } from "../scripts/os/exec.mjs";
 import { system } from "../scripts/os/index.mjs";
+import { startAtSignIn, stopAtSignIn } from "../scripts/os/win32.mjs";
 
 const CLI = fileURLToPath(new URL("../scripts/agent-chat-bridge.mjs", import.meta.url));
 const TASK = `${APP_NAME}-repatch`;
@@ -77,4 +79,25 @@ test("smoke: on Windows the scheduled task is created and removed, and its scrip
         rmSync(state, { recursive: true, force: true });
     }
     assert.ok(!exec("schtasks", ["/Query", "/TN", TASK], true).ok, "the task wasn't removed");
+});
+
+/** The command the Run value holds, or an empty text without one. */
+const runValue = () => exec("powershell.exe", ["-NoProfile", "-Command",
+    `(Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name '${TASK}' -ErrorAction SilentlyContinue).'${TASK}'`], true).stdout.trim();
+
+test("smoke: on Windows the sign-in fallback's Run value is written and removed, and its script is valid PowerShell", { skip: !CI || process.platform !== "win32" }, () => {
+    const state = mkdtempSync(join(tmpdir(), "smoke-os-"));
+    try {
+        assert.ok(startAtSignIn(state).ok, "the Run value wasn't written");
+        const script = join(state, "repatch-signin.ps1");
+        assert.ok(runValue().endsWith(`-File "${script}"`), `the Run value is ${runValue()}`);
+        const parsed = exec("powershell.exe", ["-NoProfile", "-Command", "$errors = $null; "
+            + "[void][System.Management.Automation.Language.Parser]::ParseFile($env:ACB_SCRIPT, [ref]$null, [ref]$errors); "
+            + "$errors | ForEach-Object { $_.Message }; exit $errors.Count"], true, { ACB_SCRIPT: script });
+        assert.ok(parsed.ok, `repatch-signin.ps1 doesn't parse: ${parsed.stdout}`);
+    } finally {
+        stopAtSignIn(state);
+        rmSync(state, { recursive: true, force: true });
+    }
+    assert.equal(runValue(), "", "the Run value wasn't removed");
 });

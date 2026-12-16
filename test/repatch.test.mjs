@@ -901,13 +901,13 @@ test("repatch: when launchctl can't load the agent or unload the old one, instal
 test("repatch: a scheduler that may be blocked adds the system's hint to what install says", async () => {
     vi.doMock("../scripts/os/index.mjs", async () => {
         const darwin = await import("../scripts/os/darwin.mjs");
-        return { system: { ...darwin, schedulerHint: "Un antivirus puede bloquearlo.", installAgent: () => {
-            throw new Error("schtasks couldn't create it: Acceso denegado.");
+        return { system: { ...darwin, schedulerHint: "Algo puede bloquearlo.", installAgent: () => {
+            throw new Error("schtasks couldn't create it: Access is denied.");
         } } };
     });
     await main("install");
-    assert.deepEqual(errors.mock.calls, [[NOT_SCHEDULED("schtasks couldn't create it: Acceso denegado.")
-        .replace("\n", "\nUn antivirus puede bloquearlo.\n")]]);
+    assert.deepEqual(errors.mock.calls, [[NOT_SCHEDULED("schtasks couldn't create it: Access is denied.")
+        .replace("\n", "\nAlgo puede bloquearlo.\n")]]);
     vi.doUnmock("../scripts/os/index.mjs");
 });
 
