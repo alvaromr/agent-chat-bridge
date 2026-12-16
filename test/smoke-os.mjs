@@ -2,7 +2,7 @@
 // mod/src/platform.mts puts it (a named pipe on Windows), the check of a running Discord through the system's own
 // command, and on Windows the notice that goes by itself, the scheduled task and the PowerShell script it runs. Run with `pnpm smoke-os`, and by CI on
 // Windows and Linux (.github/workflows/ci.yml), the systems no one runs it on by hand
-// (docs/decisions/windows-linux-untested.md). It serves no Discord data: the socket answers an empty list.
+// (docs/decisions/linux-untested.md). It serves no Discord data: the socket answers an empty list.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

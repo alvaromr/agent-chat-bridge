@@ -7,9 +7,9 @@ import { homedir, tmpdir } from "os";
 import { join, posix, win32 } from "path";
 
 /**
- * Where Claude Code's native installer puts claude, and the least environment it runs with, on each system. macOS is
- * tested; Windows and Linux follow the installer's documented paths, untested. The paths are `platform`'s, whatever
- * system this runs on.
+ * Where Claude Code's native installer puts claude, and the least environment it runs with, on each system. macOS and
+ * Windows are tested; Linux follows the installer's documented path, untested. The paths are `platform`'s, whatever
+ * system this runs on. `agent-chat-bridge install` checks it there (scripts/install.mjs).
  */
 export function claudeProcess(platform: string, env: NodeJS.ProcessEnv, home: string, tmp: string) {
     if (platform === "win32") {

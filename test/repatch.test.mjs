@@ -2,7 +2,7 @@
 // (scripts/discord-app.mjs), with the machine faked: the commands it runs and what each answers, the clock, and a
 // temporary HOME. Run with `pnpm test`.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -793,7 +793,7 @@ const BUILD_HELPER = () => {
 };
 
 test("repatch: a first install builds the helper, writes and loads the LaunchAgent, and shows where to grant the permission", async () => {
-    await main("install");
+    assert.equal(await main("install"), true, "the check is scheduled");
     assert.deepEqual(machine.runs, [
         "launchctl print gui/501/local.agent-chat-bridge.repatch", ...BUILD_HELPER(),
         `launchctl bootstrap gui/501 ${PLIST()}`, `open -R ${HELPER()}`, SETTINGS
@@ -882,12 +882,33 @@ test("repatch: install fails, saying why, without Discord installed", async () =
     assert.deepEqual(machine.runs, []);
 });
 
-test("repatch: install fails when launchctl can't load the agent or unload the old one", async () => {
+/** What the user reads when the check can't be scheduled, for `reason`, from a clone. */
+const NOT_SCHEDULED = reason => `No se ha podido programar la comprobación periódica: ${reason}\nSin ella, cada vez que `
+    + "Discord se actualice perderá el parche, y con él los plugins, hasta que lo cierres y ejecutes pnpm inject; y no se "
+    + "te ofrecerán las versiones nuevas de agent-chat-bridge (README, «Update»). Cuando se pueda, repite pnpm repatch install.";
+
+test("repatch: when launchctl can't load the agent or unload the old one, install says what that costs, and fails", async () => {
     machine.bootstrap = false;
-    await assert.rejects(main("install"), { message: `launchctl couldn't load ${PLIST()}` });
+    assert.equal(await main("install"), false);
+    assert.deepEqual([errors.mock.calls, process.exitCode], [[[NOT_SCHEDULED(`launchctl couldn't load ${PLIST()}`)]], 1]);
     Object.assign(machine, { bootstrap: true, loaded: true, bootout: false });
     vi.resetModules();
-    await assert.rejects(main("install"), { message: "launchctl couldn't unload local.agent-chat-bridge.repatch" });
+    await main("install");
+    assert.deepEqual(errors.mock.calls.at(-1), [NOT_SCHEDULED("launchctl couldn't unload local.agent-chat-bridge.repatch")]);
+    assert.deepEqual(logged.mock.calls, [], "nor does it say it is installed");
+});
+
+test("repatch: a scheduler that may be blocked adds the system's hint to what install says", async () => {
+    vi.doMock("../scripts/os/index.mjs", async () => {
+        const darwin = await import("../scripts/os/darwin.mjs");
+        return { system: { ...darwin, schedulerHint: "Un antivirus puede bloquearlo.", installAgent: () => {
+            throw new Error("schtasks couldn't create it: Acceso denegado.");
+        } } };
+    });
+    await main("install");
+    assert.deepEqual(errors.mock.calls, [[NOT_SCHEDULED("schtasks couldn't create it: Acceso denegado.")
+        .replace("\n", "\nUn antivirus puede bloquearlo.\n")]]);
+    vi.doUnmock("../scripts/os/index.mjs");
 });
 
 test("repatch: uninstall unloads a loaded agent and removes it, the helper and its script", async () => {
@@ -924,6 +945,42 @@ test("repatch: a failure's notice adds the system's permission hint only where i
     vi.doUnmock("../scripts/os/index.mjs");
 });
 
+/** A system that keeps what is written into `hidden` where Discord doesn't see it, as Windows does in a packaged app. */
+const redirecting = (/** @type {(dir: string) => boolean} */ hidden) => vi.doMock("../scripts/os/index.mjs", async () => {
+    const darwin = await import("../scripts/os/darwin.mjs");
+    return { system: { ...darwin, redirected: dir => hidden(dir) ? `copia privada de ${dir}` : null } };
+});
+
+test("repatch: install refuses an app folder the scheduler wouldn't see, saying why, and schedules nothing", async () => {
+    redirecting(dir => dir === STATE_DIR());
+    await assert.rejects(main("install"), { message: `copia privada de ${STATE_DIR()}` });
+    assert.deepEqual([PLIST(), RUN()].filter(existsSync), []);
+    vi.doUnmock("../scripts/os/index.mjs");
+});
+
+test("inject: it refuses to patch when Discord wouldn't see the patch's files or the loader, and changes nothing", async () => {
+    vi.spyOn(process, "exit").mockImplementation(code => {
+        throw new Error(`exit ${code}`);
+    });
+    // A built patch, which CI doesn't build.
+    const main = join(machine.home, "dist", "main.js");
+    mkdirSync(dirname(main), { recursive: true });
+    writeFileSync(main, "");
+    const resources = "/Applications/Discord.app/Contents/Resources";
+    for (const hidden of [dirname(main), resources]) {
+        Object.assign(machine, { running: false, patched: false });
+        vi.resetModules();
+        vi.doMock("../scripts/bundle.mjs", async original => ({ ...(/** @type {any} */ (await original())), modMain: () => main }));
+        redirecting(dir => dir === hidden);
+        const { patch } = await import("../scripts/inject.mjs");
+        assert.throws(() => patch("install"), { message: "exit 1" });
+        assert.deepEqual(errors.mock.calls.at(-1), [`copia privada de ${hidden}`]);
+        assert.deepEqual(readdirSync(dirname(main)), ["main.js"]);
+        vi.doUnmock("../scripts/os/index.mjs");
+        vi.doUnmock("../scripts/bundle.mjs");
+    }
+});
+
 test("repatch: any other command prints the usage and fails", async () => {
     for (const command of [undefined, "inject"]) {
         await main(command);
@@ -954,6 +1011,13 @@ afterEach(() => {
 });
 const EXE = () => join(machine.home, "agent-chat-bridge");
 const STATE_DIR = () => join(machine.home, "Library", "Application Support", "agent-chat-bridge");
+
+test("repatch, executable: a check it can't schedule names the executable's commands", async () => {
+    asExecutable();
+    machine.bootstrap = false;
+    await main("install");
+    assert.match(errors.mock.calls[0]?.[0], /ejecutes agent-chat-bridge inject;.* repite agent-chat-bridge install\.$/);
+});
 
 test("repatch, executable: an update that lost the patch is checked by its own command, with no clone to look at, and asks", async () => {
     asExecutable();

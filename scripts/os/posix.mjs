@@ -9,6 +9,15 @@ const TEXT = {
     noPgrep: "Falta pgrep, que dice si Discord está abierto: instálalo (en Debian y Ubuntu, el paquete procps) y repite."
 };
 
+/** Only Windows keeps what a program writes where Discord doesn't see it (win32.mjs). */
+export const redirected = (/** @type {string} */ _dir) => null;
+
+/** Nothing is known to block launchctl or systemctl, so a failure to schedule has only its own reason. */
+export const schedulerHint = "";
+
+/** How Claude Code's native installer runs, as the user reads it. */
+export const claudeInstall = "curl -fsSL https://claude.ai/install.sh | bash";
+
 /** Whether Discord's main process, named Discord on both, is running. */
 export function running() {
     try {

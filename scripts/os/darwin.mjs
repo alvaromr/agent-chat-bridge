@@ -11,9 +11,9 @@ import { APP_NAME } from "../../mod/src/name.mts";
 import { REPO, STATE } from "../bundle.mjs";
 import { newestApp } from "./app-folders.mjs";
 import { exec, output } from "./exec.mjs";
-import { running, shellScript, shellWord } from "./posix.mjs";
+import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWord } from "./posix.mjs";
 
-export { running };
+export { claudeInstall, redirected, running, schedulerHint };
 
 /** The whole app before Discord 0.0.424; since then, a launcher without app.asar. */
 const RESOURCES = "/Applications/Discord.app/Contents/Resources";

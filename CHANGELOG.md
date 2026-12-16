@@ -5,6 +5,22 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Changed
+- Windows, 64-bit, is no longer experimental: a user installed and used agent-chat-bridge there, everything but
+  Dictation, which stays on Apple Silicon Macs. Linux stays experimental.
+- `install` first checks that Claude Code is installed where the plugins run it and logged in, and otherwise stops,
+  saying how to install it and that `/login` is needed. The Corrector and Autorespuesta used to fail only once used.
+
+### Fixed
+- On Windows, `install`, `inject` and `repatch install` run from Claude's desktop app, whose container keeps what they
+  write under `%APPDATA%` in a private copy, refuse and say to run them from a PowerShell opened from the Start menu.
+  Before, they patched Discord, which then failed to start with «Cannot find module …main.js».
+- When the scheduled check can't be set up, as when an antivirus blocks Windows' `schtasks.exe`, `install` says so, why,
+  and what it costs: the patch isn't restored after a Discord update and new releases aren't offered. It used to end
+  with an internal error.
+- The README says how to install Claude Code on Windows from a 64-bit PowerShell, which its installer needs, and where
+  the settings are on each system.
+
 ## [0.4.5] - 2026-12-14
 
 Tested with Discord 0.0.427 for macOS, stable web client build 693686.

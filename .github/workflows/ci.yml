@@ -1,5 +1,5 @@
 # The unit tests and the system's smoke (`pnpm smoke-os`) on Windows and Linux, the systems no one runs them on by hand
-# (docs/decisions/windows-linux-untested.md). The full gate, `pnpm check`, runs on macOS before every commit
+# (docs/decisions/linux-untested.md). The full gate, `pnpm check`, runs on macOS before every commit
 # (.githooks/pre-commit); lint, types and the secret scan read the same files on every system, so they don't run here.
 # Each action is pinned to the commit of its release.
 name: ci

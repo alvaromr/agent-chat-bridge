@@ -1,7 +1,7 @@
 # agent-chat-bridge
 
 A bridge between an AI agent and your Discord, with you confirming everything it publishes. A minimal patch of the
-official Discord desktop app for macOS, and experimentally for Windows and Linux (Requirements), adds two plugins
+official Discord desktop app for macOS and Windows, and experimentally for Linux (Requirements), adds two plugins
 backed by a local `claude -p`: Corrector (spelling fixes) and Autorespuesta (reply drafts in the user's tone); Dictation, which writes what you say into the chat box with a local
 Whisper model; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
 
@@ -32,16 +32,19 @@ Whisper model; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
   - macOS, tested: in `/Applications`. Since Discord 0.0.424, what is there is a launcher, and the app it starts is
     in `~/Library/Application Support/discord/app-<version>/`: the patch goes there, once Discord has started from it
     unpatched, since macOS won't open a copy patched before its first start.
-  - Windows, experimental: Discord's own installer, under `%LOCALAPPDATA%\Discord`. Only checked on a machine without
-    Discord: the CLI's connection and the scheduled check's task (`docs/decisions/windows-linux-untested.md`); the
-    patch and the plugins were never run.
+  - Windows, 64-bit, tested: Discord's own installer, under `%LOCALAPPDATA%\Discord`.
   - Linux, experimental: the `.deb` or the `.tar.gz`, opened once, since on its first start Discord installs itself
     into `~/.config/discord`. The patch, the plugins' loading, the CLI and the dialog opening were checked on Debian
-    with Discord 1.0.169; the scheduled check was not (`docs/decisions/windows-linux-untested.md`). The dialogs need
+    with Discord 1.0.169; the scheduled check was not (`docs/decisions/linux-untested.md`). The dialogs need
     `zenity` and `notify-send`, and the executable `pgrep` and `libatomic1`, which desktop systems have. Flatpak and
     Snap are not supported.
-- Claude Code installed with its native installer, as `~/.local/bin/claude` (`claude.exe` on Windows), for the plugins,
-  with `~/.local/bin` on the PATH, as that installer offers.
+- Claude Code installed with its native installer, as `~/.local/bin/claude` (`claude.exe` on Windows), and logged in
+  (`/login` in `claude`), with `~/.local/bin` on the PATH, as that installer offers. The plugins and the skill use it,
+  and `install` stops, saying how to fix it, while it is missing or logged out. Install it with
+  `curl -fsSL https://claude.ai/install.sh | bash` on macOS and Linux, or `irm https://claude.ai/install.ps1 | iex` in
+  PowerShell on Windows. That PowerShell has to be 64-bit: if the installer says that Claude Code doesn't support 32-bit
+  Windows, the terminal opened the 32-bit one; open the 64-bit one with
+  `C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe` and run it there.
 - On macOS, the App Management permission for the terminal you install from (System Settings → Privacy & Security →
   App Management), which macOS asks for before a program changes another app.
 - Optional, for Dictation: a Mac with Apple Silicon and macOS 14 or later, the only ones its model's runtime
@@ -51,8 +54,9 @@ Whisper model; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
 Nothing else: the release's executable carries what it runs. To work on the repo, see «Develop».
 
 ## Install
-Ask Claude Code to install agent-chat-bridge from this README, or do it by hand: download your system's executable from
-the [latest release](https://github.com/alvaromr/agent-chat-bridge/releases/latest) into `~/.local/bin/`, then, with
+Ask Claude Code in a terminal to install agent-chat-bridge from this README (on Windows, not Claude's desktop app: see
+below), or do it by hand: download your system's executable from the
+[latest release](https://github.com/alvaromr/agent-chat-bridge/releases/latest) into `~/.local/bin/`, then, with
 Discord closed, run its `install`. Each release has one executable per system:
 
 | System | File |
@@ -68,7 +72,7 @@ mkdir -p ~/.local/bin && curl -fL -o ~/.local/bin/agent-chat-bridge \
   https://github.com/alvaromr/agent-chat-bridge/releases/latest/download/agent-chat-bridge-darwin-arm64 \
   && chmod +x ~/.local/bin/agent-chat-bridge && agent-chat-bridge install --dictation
 ```
-On Windows, in PowerShell:
+On Windows, in a PowerShell opened from the Start menu:
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\.local\bin" | Out-Null
 Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
@@ -82,6 +86,15 @@ Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
   Discord and schedules the check that keeps it patched and up to date (below). `--dictation`, only on a Mac with
   Apple Silicon, also installs Dictation's engine and model, about 2.2 GB; drop it to install without Dictation. It
   downloads before it patches, so Discord can stay open until then; run `install` again to finish once it is closed.
+- On Windows, don't run `install` from Claude's desktop app (its Code tab). That app is an MSIX package: Windows runs
+  what it starts in its container, and keeps what it writes under `%APPDATA%` in the app's private copy, which Discord
+  doesn't see, so Discord would fail to start with «Cannot find module …main.js». `install` notices it, says so and
+  patches nothing: run it again from a PowerShell opened from the Start menu. Claude Code in a terminal is fine.
+- On Windows, an antivirus may block `schtasks.exe`, the Windows program that creates the scheduled check (below), as
+  one company's did. `install` then patches Discord and says that the check couldn't be set up, and why. Without it,
+  each Discord update removes the patch, and the plugins with it, until you close Discord and run
+  `agent-chat-bridge inject`, and new releases aren't offered: update by hand («Update»). Once the antivirus allows
+  `schtasks.exe`, run `install` again.
 - On macOS the patch needs the App Management permission (Requirements), and the scheduled re-patch runs in a helper
   app, «Reparchear Discord (agent-chat-bridge)», that needs it too: the install shows it in the Finder and opens that
   setting, where you drag it in and turn it on.
@@ -119,7 +132,8 @@ executable, as it says.
   phrase and is never sent: you send it with Enter. Its settings pick the model among the ones on disk, the words
   Whisper should know, replacements for what it still gets wrong, and whether to drop the final period, the capital
   that opens each sentence and the opening `¿` and `¡` (dropped by default).
-- Settings are saved in `~/Library/Application Support/agent-chat-bridge/settings.json`. If that file can't be read, it
+- Settings are saved in `settings.json` in the app folder: `~/Library/Application Support/agent-chat-bridge/` on macOS,
+  `%APPDATA%\agent-chat-bridge\` on Windows and `~/.config/agent-chat-bridge/` on Linux. If that file can't be read, it
   is moved aside as `settings.json.unreadable-<ms>` and a dialog says so.
 
 ## Develop

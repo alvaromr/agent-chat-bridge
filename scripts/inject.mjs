@@ -2,10 +2,12 @@
 // Discord's app.asar is kept as _app.asar and app.asar becomes a small loader, the same on every system. The loader
 // requires mod/dist/main.js where scripts/bundle.mjs says the files are: the clone, or the app's folder.
 import { existsSync, renameSync, statSync, writeFileSync } from "fs";
+import { dirname } from "path";
 
 import { asar } from "./asar.mjs";
 import { INSTALLED, modMain } from "./bundle.mjs";
 import { asar as asarPath, discordRunning, original, patchBlocked, resources } from "./discord-app.mjs";
+import { system } from "./os/index.mjs";
 
 // A loader is a few hundred bytes; Discord's own app.asar is megabytes.
 const LOADER_MAX_BYTES = 4096;
@@ -33,6 +35,9 @@ const isLoader = file => statSync(file).size <= LOADER_MAX_BYTES;
 function install(app, kept) {
     const main = modMain();
     if (!existsSync(main)) fail(TEXT.noBuild);
+    // Discord, not this program, reads the patch and its files: both have to be where Discord sees them.
+    const hidden = [dirname(main), dirname(app)].map(dir => system.redirected(dir)).find(Boolean);
+    if (hidden) fail(hidden);
     if (existsSync(kept)) {
         if (!isLoader(app)) fail(TEXT.strangeAsar);
     } else {

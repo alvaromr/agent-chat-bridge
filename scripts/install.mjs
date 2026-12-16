@@ -4,7 +4,7 @@
 // only when it runs.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { INSTALLED, STATE, unpack, UNPACKED, UV, VERSION } from "./bundle.mjs";
@@ -23,6 +23,11 @@ const TEXT = {
     noDictation: "Este ejecutable no trae el dictado: solo lo trae el de Mac con Apple Silicon. Instala sin --dictation.",
     model: `Dictado: descargando el modelo ${MODEL} (unos 1,6 GB) en la caché de Hugging Face.`,
     modelFailed: `Dictado: no se ha podido descargar el modelo ${MODEL}. Repite agent-chat-bridge install --dictation.`,
+    noClaude: (/** @type {string} */ bin, /** @type {string} */ how) => `Falta Claude Code en ${bin}: lo necesitan el `
+        + `Corrector, Autorespuesta y la skill. Instálalo con su instalador nativo (${how}), abre claude, entra con /login `
+        + "y repite agent-chat-bridge install.",
+    loggedOut: (/** @type {string} */ bin, /** @type {string} */ said) => `Claude Code (${bin}) no tiene sesión iniciada`
+        + `${said ? ` (claude auth status: ${said})` : ""}. Abre claude, entra con /login y repite agent-chat-bridge install.`,
     installed: `agent-chat-bridge ${VERSION} instalado. La skill de Claude Code está en ${SKILL}. Abre Discord para usarlo.`,
     uninstalled: binary => `agent-chat-bridge desinstalado; tus ajustes siguen en ${STATE}. Para terminar, borra ${binary}.`
 };
@@ -64,6 +69,26 @@ async function installDictation() {
 }
 
 /**
+ * Whether Claude Code is where the plugins run it and logged in, asked with the environment they give it; if not, the
+ * user reads how to fix it, since the plugins would only fail once used.
+ */
+async function claudeReady() {
+    const { claudeProcess } = await import("../plugins/shared/run.ts");
+    const { system } = await import("./os/index.mjs");
+    const claude = claudeProcess(process.platform, process.env, homedir(), tmpdir());
+    if (!existsSync(claude.bin)) {
+        console.error(TEXT.noClaude(claude.bin, system.claudeInstall));
+        process.exitCode = 1;
+        return false;
+    }
+    const status = spawnSync(claude.bin, ["auth", "status", "--json"], { env: claude.env, encoding: "utf8" });
+    if (status.status === 0 && /"loggedIn":\s*true/.test(status.stdout)) return true;
+    console.error(TEXT.loggedOut(claude.bin, (status.stderr ?? "").trim() || (status.error?.message ?? "")));
+    process.exitCode = 1;
+    return false;
+}
+
+/**
  * The files, the skill, with `--dictation` Dictation's engine and model, the patch and the scheduled check. Discord
  * must be closed for the patch; Dictation's download comes first, so it can be open meanwhile.
  */
@@ -74,12 +99,14 @@ async function install(/** @type {string[]} */ options) {
         process.exitCode = 2;
         return;
     }
+    if (!await claudeReady()) return;
     unpack();
     rmSync(SKILL, { recursive: true, force: true });
     cpSync(join(STATE, "skills", "agent-chat-bridge"), SKILL, { recursive: true });
     if (options.includes("--dictation") && !await installDictation()) return;
     await inject("install");
-    await repatch("install");
+    // Without the check the rest works, and repatch has said what is missing.
+    if (!await repatch("install")) return;
     console.log(TEXT.installed);
 }
 

@@ -1,11 +1,11 @@
 // The Windows and Linux sides of the scripts (scripts/os/win32.mjs, scripts/os/linux.mjs) and how every system runs a
 // command (scripts/os/exec.mjs), with the machine faked: the commands run and what each answers, Discord's folders,
-// and a temporary home. What a real run checked, and what not, is in docs/decisions/windows-linux-untested.md. macOS's side is in
+// and a temporary home. What a real run checked, and what not, is in docs/decisions/linux-untested.md. macOS's side is in
 // test/repatch.test.mjs. Run with `pnpm test`.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, test, vi } from "vitest";
@@ -90,6 +90,54 @@ test("win32: Discord's resources are the newest app folder's, by version, or non
     assert.equal(resources(), null);
 });
 
+/**
+ * A packaged app's container, as Windows sets it up: what is written into `dir`, under the user's AppData folder of
+ * `kind`, lands in the app's private copy (a junction here). Returns that copy.
+ */
+function packagedApp(/** @type {string} */ dir, /** @type {"Roaming" | "Local"} */ kind) {
+    const copy = join(home, "Local", "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", kind, relative(join(home, kind), dir));
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(dirname(copy), { recursive: true });
+    symlinkSync(dir, copy, "junction");
+    return copy;
+}
+
+test("win32: what is written under AppData from a packaged app's container lands in its private copy, which Discord doesn't see", async () => {
+    vi.stubEnv("APPDATA", join(home, "Roaming"));
+    const { redirected } = await win32();
+    const state = join(home, "Roaming", "agent-chat-bridge");
+    const resources = join(home, "Local", "Discord", "app-1.0.9", "resources");
+    mkdirSync(join(home, "Local", "Packages", "Microsoft.Other_8wekyb3d8bbwe"), { recursive: true });
+    /** @type {[string, string][]} */
+    const copies = [[state, packagedApp(state, "Roaming")], [resources, packagedApp(resources, "Local")]];
+    for (const [dir, copy] of copies) {
+        assert.equal(redirected(dir), `Windows no deja que este programa escriba en ${dir}: lo guarda en ${copy}, la copia `
+            + "privada de la app empaquetada desde la que lo ejecutas (como la app de Claude), y Discord no la ve. No se ha "
+            + "cambiado nada en Discord. Repite el comando en una PowerShell abierta desde el menú Inicio; esa copia puedes borrarla.");
+        assert.deepEqual(readdirSync(dir), [], "the mark is removed");
+    }
+});
+
+test("win32: what is written under AppData outside a container, or outside AppData, is where Discord sees it", async () => {
+    vi.stubEnv("APPDATA", join(home, "AppData", "Roaming"));
+    const { redirected } = await win32();
+    const state = join(home, "AppData", "Roaming", "agent-chat-bridge");
+    // A folder that doesn't exist, so that writing a mark into it would fail.
+    const clone = join(home, "agent-chat-bridge", "mod", "dist");
+    mkdirSync(state, { recursive: true });
+    assert.equal(redirected(state), null, "no app has a private copy: there is no Packages folder");
+    mkdirSync(join(home, "Local", "Packages", "Microsoft.Other_8wekyb3d8bbwe"), { recursive: true });
+    assert.deepEqual([redirected(state), redirected(clone)], [null, null], "a mark only goes under AppData");
+    assert.deepEqual(readdirSync(state), [], "and is removed");
+});
+
+test("posix: macOS and Linux keep what is written where it is written, and install Claude Code with its shell script", async () => {
+    const posix = await import("../scripts/os/posix.mjs");
+    assert.equal(posix.redirected(home), null);
+    assert.equal(posix.claudeInstall, "curl -fsSL https://claude.ai/install.sh | bash");
+    assert.match((await win32()).claudeInstall, /^irm https:\/\/claude\.ai\/install\.ps1 \| iex, en una PowerShell de 64 bits: .*Sysnative/);
+});
+
 test("win32 and linux: Discord can be patched before it has run, without looking at what runs", async () => {
     for (const system of [await win32(), await linux()]) assert.deepEqual([system.patchBlocked(), system.runningUnpatched()], [null, false]);
     assert.deepEqual(machine.runs, []);
@@ -157,7 +205,7 @@ test("win32: apply runs at once; install writes the script and an hourly hidden 
     assert.deepEqual(machine.runs, ["apply",
         `schtasks /Create /F /SC HOURLY /TN agent-chat-bridge-repatch /TR powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${run}"`,
         "schtasks /Query /TN agent-chat-bridge-repatch", "schtasks /Delete /F /TN agent-chat-bridge-repatch"]);
-    assert.deepEqual(machine.piped, ["schtasks"]);
+    assert.deepEqual(machine.piped, ["schtasks", "schtasks"], "the create's error is read, to be told");
     assert.deepEqual(system.uninstallAgent(a), [], "nothing left to remove is no error");
 });
 
@@ -172,7 +220,10 @@ test("win32: from the executable, the task's script runs its repatch command, fr
 test("win32: install and uninstall fail when schtasks can't create or delete the task; a missing one needs no delete", async () => {
     const system = await win32();
     machine.answers["schtasks /Create"] = false;
-    assert.throws(() => system.installAgent(agent()), { message: "schtasks couldn't create agent-chat-bridge-repatch" });
+    const a = agent();
+    assert.throws(() => system.installAgent(a), { message: "schtasks couldn't create agent-chat-bridge-repatch: why" });
+    assert.equal(existsSync(join(a.state, "repatch-run.ps1")), false, "no script for a task that isn't there");
+    assert.equal(system.schedulerHint, "Un antivirus puede bloquear schtasks.exe, el programa de Windows que la crea: pide que lo permita.");
     machine.answers["schtasks /Delete"] = false;
     assert.throws(() => system.uninstallAgent(agent()), { message: "schtasks couldn't delete agent-chat-bridge-repatch" });
     machine.answers["schtasks /Query"] = false;

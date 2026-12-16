@@ -9,9 +9,9 @@ import { APP_NAME } from "../../mod/src/name.mts";
 import { appDataDir } from "../../mod/src/platform.mts";
 import { newestResources } from "./app-folders.mjs";
 import { exec } from "./exec.mjs";
-import { running, shellScript, shellWord } from "./posix.mjs";
+import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWord } from "./posix.mjs";
 
-export { running };
+export { claudeInstall, redirected, running, schedulerHint };
 
 // Stryker disable next-line StringLiteral: Linux is appDataDir's last case, which any other name falls to as well.
 const CONFIG = appDataDir("linux", process.env, homedir());

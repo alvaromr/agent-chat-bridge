@@ -90,7 +90,14 @@ const TEXT = {
         + `Sigues con la ${current.slice(1)}. Mira ${LOG}.`,
     unsigned: (latest, current) => `La versión ${latest.slice(1)} de agent-chat-bridge no lleva una firma válida, así que `
         + `no la he instalado. Sigues con la ${current.slice(1)}.`,
-    crashed: `La comprobación del parche de Discord ha fallado. Mira ${LOG}.`
+    crashed: `La comprobación del parche de Discord ha fallado. Mira ${LOG}.`,
+    notScheduled: (/** @type {string} */ reason) => [
+        `No se ha podido programar la comprobación periódica: ${reason}`,
+        system.schedulerHint,
+        "Sin ella, cada vez que Discord se actualice perderá el parche, y con él los plugins, hasta que lo cierres y "
+        + `ejecutes ${CLI} inject; y no se te ofrecerán las versiones nuevas de agent-chat-bridge (README, «Update»). `
+        + `Cuando se pueda, repite ${INSTALLED ? "agent-chat-bridge install" : "pnpm repatch install"}.`
+    ].filter(Boolean).join("\n")
 };
 
 /** Runs pnpm the way this system runs it. */
@@ -383,8 +390,21 @@ async function run() {
 function install() {
     resources(); // the check watches an installed Discord: none fails here, saying so
     mkdirSync(STATE, { recursive: true });
-    const steps = system.installAgent(agent());
+    // The scheduler runs outside the program that installs it, so it must see what the install writes there.
+    const hidden = system.redirected(STATE);
+    if (hidden) throw new Error(hidden);
+    /** @type {string[]} */
+    let steps;
+    try {
+        steps = system.installAgent(agent());
+    } catch (err) {
+        // The patch is in place, so the user reads what a missing check costs, not a stack trace.
+        console.error(TEXT.notScheduled(/** @type {Error} */ (err).message));
+        process.exitCode = 1;
+        return false;
+    }
     for (const text of [TEXT.installed, ...steps]) console.log(text);
+    return true;
 }
 
 function uninstall() {

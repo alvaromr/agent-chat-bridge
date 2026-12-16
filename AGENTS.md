@@ -1,7 +1,7 @@
 # agent-chat-bridge
 
-A bridge between an AI agent and the user's Discord: the official Discord app (stable channel; macOS, and Windows and
-Linux experimental, `docs/decisions/windows-linux-untested.md`) with a minimal own patch (`mod/`) that loads own plugins.
+A bridge between an AI agent and the user's Discord: the official Discord app (stable channel; macOS and Windows, and
+Linux experimental, `docs/decisions/linux-untested.md`) with a minimal own patch (`mod/`) that loads own plugins.
 Everything is managed from this repo: install, re-patch and plugins.
 
 ## Systems
@@ -9,8 +9,9 @@ What differs between macOS, Windows and Linux lives in one place per side, and e
 - `mod/src/platform.mts`: the app's folder and the CLI's socket (a named pipe on Windows), for `mod/` and the scripts.
 - `plugins/shared/run.ts` (`claudeProcess`): where `claude` is and the environment it runs with.
 - `scripts/os/`: one module per system with the same exports (where Discord is, running, whether it can be patched
-  yet, quit and open it, dialogs and notices, how pnpm and the patch run, and the scheduler of `pnpm repatch`), chosen
-  by `scripts/os/index.mjs`; `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what all three do
+  yet, whether Discord would see what is written, which on Windows a packaged app's container hides, how Claude Code
+  installs, quit and open it, dialogs and notices, how pnpm and the patch run, and the scheduler of `pnpm repatch`),
+  chosen by `scripts/os/index.mjs`; `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what all three do
   (Discord installs itself into the user's folder, one `app-<version>` per update, and starts the newest). On macOS,
   since Discord 0.0.424, `/Applications` holds only a launcher (`darwin.mjs`), and a new `app-<version>` is patched
   only once Discord has run from it unpatched («When Discord updates»). A new difference goes into each module, never

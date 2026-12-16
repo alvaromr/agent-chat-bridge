@@ -4,19 +4,34 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, test, vi } from "vitest";
 
 import { appDataDir } from "../mod/src/platform.mts";
 import pkg from "../package.json" with { type: "json" };
+import { claudeProcess } from "../plugins/shared/run.ts";
 import { stubAppFolders } from "./app-folders.mjs";
 
 /**
  * The machine: a temporary home, what ran, in order, whether Discord is patched, and for Dictation what uv's install
  * and the model's download answer, and whether the worker can run here.
  */
-const fake = vi.hoisted(() => ({ home: "", steps: /** @type {string[]} */ ([]), patched: true, sync: 0, download: /** @type {number | null} */ (0), canRun: true }));
+const fake = vi.hoisted(() => ({
+    home: "",
+    steps: /** @type {string[]} */ ([]),
+    patched: true,
+    sync: 0,
+    download: /** @type {number | null} */ (0),
+    canRun: true,
+    /** Whether `repatch install` could schedule the check. */
+    scheduled: true,
+    /**
+     * What `claude auth status --json` answers, and the environment it ran with.
+     * @type {{ status: number | null, stdout: string, stderr?: string, error?: Error, args?: string[], env?: object }}
+     */
+    auth: { status: 0, stdout: "" }
+}));
 vi.mock("../scripts/setup-dictation.mjs", async () => {
     const { mkdirSync, writeFileSync } = await import("node:fs");
     return {
@@ -32,13 +47,22 @@ vi.mock("../scripts/setup-dictation.mjs", async () => {
 });
 vi.mock("node:child_process", () => ({
     spawnSync: (command, args, options) => {
+        if (args[0] === "auth") {
+            Object.assign(fake.auth, { args: [command, ...args], env: options.env });
+            return fake.auth;
+        }
         fake.steps.push([command, ...args, options.stdio].join(" "));
         return { status: fake.download };
     }
 }));
 vi.mock("node:os", async original => ({ ...(/** @type {any} */ (await original())), homedir: () => fake.home }));
 vi.mock("../scripts/inject.mjs", () => ({ patch: command => void fake.steps.push(`patch ${command}`) }));
-vi.mock("../scripts/repatch.mjs", () => ({ main: async command => void fake.steps.push(`repatch ${command}`) }));
+vi.mock("../scripts/repatch.mjs", () => ({
+    main: async command => {
+        fake.steps.push(`repatch ${command}`);
+        return fake.scheduled;
+    }
+}));
 vi.mock("../scripts/discord-app.mjs", () => ({ original: () => fake.patched ? join(fake.home, "_app.asar") : join(fake.home, "none") }));
 // Each check runs as its module loads, as node:test runs a file's tests.
 vi.mock("../scripts/check-discord/code.mjs", () => (fake.steps.push("check code"), {}));
@@ -59,11 +83,17 @@ const asExecutable = (dictation = false) => vi.doMock("node:sea", () => {
 const state = () => join(appDataDir(process.platform, process.env, fake.home), "agent-chat-bridge");
 const skill = () => join(fake.home, ".claude", "skills", "agent-chat-bridge");
 const cli = async (/** @type {string[]} */ argv) => (await import("../scripts/agent-chat-bridge.mjs")).main(argv);
+/** Where the plugins run Claude Code, which the install checks; every test but those of a missing one has it. */
+const claudeBin = () => claudeProcess(process.platform, process.env, fake.home, tmpdir()).bin;
+const LOGGED_IN = '{\n  "loggedIn": true,\n  "authMethod": "claude.ai"\n}\n';
 
 let out, err;
 beforeEach(() => {
-    Object.assign(fake, { home: mkdtempSync(join(tmpdir(), "install-")), steps: [], patched: true, sync: 0, download: 0, canRun: true });
+    Object.assign(fake, { home: mkdtempSync(join(tmpdir(), "install-")), steps: [], patched: true, sync: 0, download: 0, canRun: true, scheduled: true });
+    fake.auth = { status: 0, stdout: LOGGED_IN };
     stubAppFolders(fake.home);
+    mkdirSync(dirname(claudeBin()), { recursive: true });
+    writeFileSync(claudeBin(), "");
     writeFileSync(join(fake.home, "_app.asar"), "");
     out = vi.spyOn(console, "log").mockImplementation(() => { });
     err = vi.spyOn(console, "error").mockImplementation(() => { });
@@ -88,6 +118,51 @@ test("install: unpacks the files, puts the skill where Claude Code finds it, pat
     assert.equal(existsSync(join(skill(), "old.md")), false, "an older skill's files go");
     assert.deepEqual(fake.steps, ["patch install", "repatch install"]);
     assert.deepEqual(out.mock.calls, [[`agent-chat-bridge ${pkg.version} instalado. La skill de Claude Code está en ${skill()}. Abre Discord para usarlo.`]]);
+});
+
+test("install: a check it couldn't schedule leaves the patch, and repatch's word on what that costs, not that all is installed", async () => {
+    asExecutable();
+    fake.scheduled = false;
+    await cli(["install"]);
+    assert.deepEqual(fake.steps, ["patch install", "repatch install"]);
+    assert.deepEqual(out.mock.calls, []);
+});
+
+test("install: asks Claude Code, as the plugins run it, whether it is logged in, before anything else", async () => {
+    asExecutable();
+    fake.auth.stdout = '{"loggedIn":true}';
+    await cli(["install"]);
+    const claude = claudeProcess(process.platform, process.env, fake.home, tmpdir());
+    assert.deepEqual([fake.auth.args, fake.auth.env], [[claude.bin, "auth", "status", "--json"], claude.env]);
+    assert.equal(process.exitCode, undefined);
+});
+
+test("install: without Claude Code, or logged out, it says how to fix it and installs nothing", async () => {
+    asExecutable();
+    const { system } = await import("../scripts/os/index.mjs");
+    rmSync(claudeBin());
+    await cli(["install"]);
+    assert.deepEqual([fake.steps, process.exitCode, existsSync(state())], [[], 1, false]);
+    assert.deepEqual(err.mock.calls.at(-1), [`Falta Claude Code en ${claudeBin()}: lo necesitan el Corrector, Autorespuesta `
+        + `y la skill. Instálalo con su instalador nativo (${system.claudeInstall}), abre claude, entra con /login y repite `
+        + "agent-chat-bridge install."]);
+    writeFileSync(claudeBin(), "");
+    const loggedOut = `Claude Code (${claudeBin()}) no tiene sesión iniciada`;
+    const retry = ". Abre claude, entra con /login y repite agent-chat-bridge install.";
+    /** @type {[typeof fake.auth, string][]} */
+    const answers = [
+        [{ status: 1, stdout: '{"loggedIn": false}', stderr: "" }, `${loggedOut}${retry}`],
+        [{ status: 0, stdout: '{"loggedIn": false}', stderr: "" }, `${loggedOut}${retry}`],
+        [{ status: 1, stdout: '{"loggedIn": true}', stderr: "" }, `${loggedOut}${retry}`],
+        [{ status: 1, stdout: "", stderr: "error: unknown command 'auth'\n" }, `${loggedOut} (claude auth status: error: unknown command 'auth')${retry}`],
+        [{ status: null, stdout: "", error: new Error("spawnSync claude EACCES") }, `${loggedOut} (claude auth status: spawnSync claude EACCES)${retry}`]
+    ];
+    for (const [answer, said] of answers) {
+        fake.auth = answer;
+        process.exitCode = undefined;
+        await cli(["install"]);
+        assert.deepEqual([fake.steps, process.exitCode, err.mock.calls.at(-1)], [[], 1, [said]]);
+    }
 });
 
 const WORKER = () => join(state(), "dictation", "worker");
