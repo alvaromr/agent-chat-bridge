@@ -5,6 +5,9 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Added
+- Claude starts the messages it writes as itself, not for you, with «🤖 ».
+
 ### Fixed
 - On macOS 27, which protects Discord's folder from other apps, `install`, `uninstall`, `inject` and `uninject` change
   nothing while they can't read it, and say how to allow it in System Settings, instead of failing with a stack trace.

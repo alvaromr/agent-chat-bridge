@@ -22,6 +22,8 @@ Rules:
      already said, you answer the latest message and you don't mix up the topic.
    - **Content:** short, clear sentences with what the user asked to say, without imitating their style or adding
      anything.
+   - **Who speaks:** when you write as yourself, Claude, start the message with «🤖 »; never in the user's own messages
+     (ones you correct, transcribe or draft for them).
    - **If the user asks you to propose the reply:** show them the chat, the message you answer and the text before
      leaving the draft.
 3. **Choosing the chat:**

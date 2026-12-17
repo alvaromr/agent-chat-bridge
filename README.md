@@ -140,6 +140,7 @@ executable, as it says.
   phrase and is never sent: you send it with Enter. Its settings pick the model among the ones on disk, the words
   Whisper should know, replacements for what it still gets wrong, and whether to drop the final period, the capital
   that opens each sentence and the opening `¿` and `¡` (dropped by default).
+- Claude starts the messages it writes as itself with «🤖 »; if you don't want that, say so in your `CLAUDE.md`.
 - Settings are saved in `settings.json` in the app folder: `~/Library/Application Support/agent-chat-bridge/` on macOS,
   `%APPDATA%\agent-chat-bridge\` on Windows and `~/.config/agent-chat-bridge/` on Linux. If that file can't be read, it
   is moved aside as `settings.json.unreadable-<ms>` and a dialog says so.
