@@ -72,7 +72,7 @@ test("smoke: on Windows the scheduled task is created and removed, and its scrip
         assert.ok(readFileSync(script, "utf8").includes("it''s.log"));
         const parsed = exec("powershell.exe", ["-NoProfile", "-Command", "$errors = $null; "
             + "[void][System.Management.Automation.Language.Parser]::ParseFile($env:ACB_SCRIPT, [ref]$null, [ref]$errors); "
-            + "$errors | ForEach-Object { $_.Message }; exit $errors.Count"], true, { ACB_SCRIPT: script });
+            + "$errors | ForEach-Object { $_.Message }; exit $errors.Count"], true, { env: { ACB_SCRIPT: script } });
         assert.ok(parsed.ok, `repatch-run.ps1 doesn't parse: ${parsed.stdout}`);
     } finally {
         system.uninstallAgent(agent);
@@ -94,7 +94,7 @@ test("smoke: on Windows the sign-in fallback's Run value is written and removed,
         assert.ok(runValue().endsWith(`-File "${script}"`), `the Run value is ${runValue()}`);
         const parsed = exec("powershell.exe", ["-NoProfile", "-Command", "$errors = $null; "
             + "[void][System.Management.Automation.Language.Parser]::ParseFile($env:ACB_SCRIPT, [ref]$null, [ref]$errors); "
-            + "$errors | ForEach-Object { $_.Message }; exit $errors.Count"], true, { ACB_SCRIPT: script });
+            + "$errors | ForEach-Object { $_.Message }; exit $errors.Count"], true, { env: { ACB_SCRIPT: script } });
         assert.ok(parsed.ok, `repatch-signin.ps1 doesn't parse: ${parsed.stdout}`);
     } finally {
         stopAtSignIn(state);

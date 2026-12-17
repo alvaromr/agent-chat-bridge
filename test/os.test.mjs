@@ -25,6 +25,11 @@ vi.mock("node:child_process", () => ({
         if (options.env?.LC_ALL !== undefined) machine.locales.push(options.env.LC_ALL);
         if (options.env?.ACB_NAME !== undefined) machine.values.push([options.env.ACB_NAME, options.env.ACB_VALUE]);
         if (command === machine.missing) return { error: new Error(`spawnSync ${command} ENOENT`), status: null };
+        // As Node ends a command past its timeout: killed, with what it wrote until then.
+        if (command === machine.hung && options.timeout !== undefined) {
+            const written = options.stdio === "pipe" ? "partial\n" : null;
+            return { error: Object.assign(new Error(`spawnSync ${command} ETIMEDOUT`), { code: "ETIMEDOUT" }), status: null, signal: "SIGTERM", stdout: written, stderr: written };
+        }
         const ok = machine.answers[line] ?? machine.answers[command] ?? machine.answers[`${command} ${args[0]}`] ?? true;
         return { status: ok ? 0 : 1, stdout: options.stdio === "pipe" ? machine.stdout[command] ?? "" : null, stderr: options.stdio === "pipe" ? "why\n" : null };
     }
@@ -41,7 +46,7 @@ vi.mock("node:fs", async original => {
 let home;
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "os-"));
-    Object.assign(machine, { home, runs: [], piped: [], texts: [], locales: [], values: [], answers: {}, stdout: {}, folders: new Map(), missing: null });
+    Object.assign(machine, { home, runs: [], piped: [], texts: [], locales: [], values: [], answers: {}, stdout: {}, folders: new Map(), missing: null, hung: null });
     vi.stubEnv("LOCALAPPDATA", join(home, "Local"));
     vi.stubEnv("XDG_CONFIG_HOME", join(home, "config"));
     vi.resetModules();
@@ -66,10 +71,19 @@ const linux = () => import("../scripts/os/linux.mjs");
 
 test("exec: added variables join the script's own, and a failed command whose output is read fails with its error", async () => {
     const { exec, output } = await import("../scripts/os/exec.mjs");
-    exec("powershell.exe", ["x"], true, { ACB_TEXT: "hola" });
+    exec("powershell.exe", ["x"], true, { env: { ACB_TEXT: "hola" } });
     assert.deepEqual(machine.texts, ["hola"]);
     machine.answers.git = false;
     assert.throws(() => output("git", ["status"]), { message: "git failed: why" });
+});
+
+test("exec: a command past its timeout is ended and fails saying so, rather than holding the check", async () => {
+    const { exec, output } = await import("../scripts/os/exec.mjs");
+    machine.hung = "git";
+    assert.deepEqual(exec("git", ["ls-remote"], true, { timeout: 1000 }),
+        { ok: false, stdout: "partial\n", stderr: "partial\ngit ended: no answer in 1000 ms\n" });
+    assert.deepEqual(exec("git", ["fetch"], false, { timeout: 1000 }), { ok: false, stdout: null, stderr: "git ended: no answer in 1000 ms\n" });
+    assert.throws(() => output("git", ["fetch"], 1000), { message: "git failed: partial\ngit ended: no answer in 1000 ms" });
 });
 
 test("win32: Discord's resources are the newest app folder's, by version, or none without one", async () => {

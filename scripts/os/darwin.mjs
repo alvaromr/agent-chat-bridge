@@ -140,7 +140,9 @@ function buildHelper(state) {
     // Its executable and bundle name are what the App Management list shows.
     const info = join(helper, "Contents", "Info.plist");
     renameSync(join(helper, "Contents", "MacOS", "applet"), join(helper, "Contents", "MacOS", HELPER_NAME));
-    for (const [key, value] of [["CFBundleExecutable", HELPER_NAME], ["CFBundleName", HELPER_NAME], ["CFBundleIdentifier", `${LABEL}.helper`]])
+    /** @type {[string, string][]} */
+    const names = [["CFBundleExecutable", HELPER_NAME], ["CFBundleName", HELPER_NAME], ["CFBundleIdentifier", `${LABEL}.helper`]];
+    for (const [key, value] of names)
         output("plutil", ["-replace", key, "-string", value, info]);
     output("codesign", ["--force", "--sign", "-", helper]);
     return true;

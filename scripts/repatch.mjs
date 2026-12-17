@@ -20,7 +20,7 @@ import { executableName, INSTALLED, STATE, unpack, UV, VERSION } from "./bundle.
 import { discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
 import { exec, output } from "./os/exec.mjs";
 import { system } from "./os/index.mjs";
-import { download, latestRelease } from "./release-feed.mjs";
+import { ANSWER_WAIT_MS, download, latestRelease } from "./release-feed.mjs";
 import { RELEASE_KEY } from "./release-key.mjs";
 import { setUpDictation } from "./setup-dictation.mjs";
 
@@ -293,7 +293,7 @@ const newer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /** The newest release tag on the remote, or null when it can't be listed (offline, say), which only the log notes. */
 function latestTag() {
-    const listed = exec("git", ["ls-remote", "--tags", "--refs", "origin", "v*"], true);
+    const listed = exec("git", ["ls-remote", "--tags", "--refs", "origin", "v*"], true, { timeout: ANSWER_WAIT_MS });
     if (!listed.ok) {
         console.log(`Releases not checked: ${listed.stderr.trim()}`);
         return null;
@@ -314,7 +314,7 @@ async function checkUpdate() {
     if (!latest || newer(/** @type {number[]} */ (release(latest)), /** @type {number[]} */ (release(current))) <= 0) return;
     if (!firstSeen(RELEASE_SEEN, latest)) return;
     // The tag's objects only: nothing of it runs before the user's yes.
-    output("git", ["fetch", "--no-tags", "origin", `refs/tags/${latest}:refs/tags/${latest}`]);
+    output("git", ["fetch", "--no-tags", "origin", `refs/tags/${latest}:refs/tags/${latest}`], ANSWER_WAIT_MS);
     const notes = output("git", ["tag", "--list", "--format=%(contents:body)", latest]);
     if (!ask(TEXT.update(current, latest, shownNotes(notes)), TEXT.install)) return;
     console.log(`Updating ${current} to ${latest}`);

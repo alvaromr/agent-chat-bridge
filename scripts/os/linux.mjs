@@ -37,7 +37,7 @@ export const open = () => void exec("sh", ["-c", "setsid -f discord >/dev/null 2
  * A UTF-8 locale for the desktop tools: without one, as a systemd unit may start, zenity rejects any text with
  * accents ("This option is not available", seen with Debian 12's zenity 3.44).
  */
-const UTF8 = { LC_ALL: "C.UTF-8" };
+const UTF8 = { env: { LC_ALL: "C.UTF-8" } };
 
 export const notify = text => void exec("notify-send", [APP_NAME, text], false, UTF8);
 

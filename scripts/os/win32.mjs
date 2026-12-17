@@ -92,7 +92,7 @@ export const open = () => void exec(join(DISCORD, "Update.exe"), ["--processStar
 function messageBox(text, buttons) {
     return exec("powershell.exe", ["-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; "
         + `if ([System.Windows.Forms.MessageBox]::Show($env:ACB_TEXT, '${APP_NAME}', '${buttons}') -in 'OK','Yes') { exit 0 } else { exit 1 }`],
-    true, { ACB_TEXT: text });
+    true, { env: { ACB_TEXT: text } });
 }
 
 /** A notice from the tray that goes by itself, with nothing to click; whether PowerShell ran it without an error. */
@@ -100,7 +100,7 @@ export const notify = text => exec("powershell.exe", ["-NoProfile", "-Command", 
     + "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $icon = New-Object System.Windows.Forms.NotifyIcon; "
     + "$icon.Icon = [System.Drawing.SystemIcons]::Information; $icon.Visible = $true; "
     + `$icon.ShowBalloonTip(10000, '${APP_NAME}', $env:ACB_TEXT, 'Info'); Start-Sleep -Seconds 10; $icon.Dispose()`],
-false, { ACB_TEXT: text }).ok;
+false, { env: { ACB_TEXT: text } }).ok;
 
 /** Whether the user chose yes. Windows' boxes have their own Yes and No buttons, so the question names the choice. */
 export function ask(question, yes) {
@@ -131,7 +131,7 @@ const RUN_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 /** Runs PowerShell commands that stop at their first error, with `env` added; whether they ran, and why not. */
 const powershell = (/** @type {string} */ commands, /** @type {Record<string, string>} */ env) =>
-    exec("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; ${commands}`], true, env);
+    exec("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; ${commands}`], true, { env });
 
 /**
  * The scheduler's fallback where schtasks is blocked: a Run value that starts, at each sign-in, a hidden PowerShell

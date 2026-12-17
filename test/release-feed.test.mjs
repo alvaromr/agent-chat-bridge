@@ -40,6 +40,25 @@ test("release feed: without an answer, or with an error status, there is no rele
     assert.deepEqual(log.mock.calls, [["Releases not checked: GitHub answered 403"], ["Releases not checked: fetch failed"]]);
 });
 
+test("release feed: GitHub gets a minute to answer and a quarter of an hour per file, and an answer that doesn't come is no release", async () => {
+    const log = logged();
+    /** Each limit asked for, every one already past, as when GitHub stops answering. @type {number[]} */
+    const limits = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => {
+        limits.push(ms);
+        return AbortSignal.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    });
+    vi.stubGlobal("fetch", async (_url, init) => {
+        init.signal.throwIfAborted();
+        return new Response(new Uint8Array([1]));
+    });
+    assert.equal(await latestRelease(), null);
+    await assert.rejects(download("https://x/a"), { name: "TimeoutError" });
+    assert.deepEqual(limits, [60_000, 900_000]);
+    assert.deepEqual(log.mock.calls, [["Releases not checked: The operation was aborted due to timeout"]]);
+    vi.restoreAllMocks();
+});
+
 test("release key: an ed25519 public key, the half that checks the releases' signatures", async () => {
     const { RELEASE_KEY } = await import("../scripts/release-key.mjs");
     const key = createPublicKey(RELEASE_KEY);

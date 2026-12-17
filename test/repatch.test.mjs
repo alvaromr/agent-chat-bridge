@@ -39,6 +39,8 @@ const fresh = () => ({
     setup: true,
     at: "",
     remote: [],
+    /** The git commands whose remote stops answering. */
+    hangs: [],
     notes: "",
     loaded: false,
     bootout: true,
@@ -64,6 +66,7 @@ const fresh = () => ({
 vi.mock("node:os", async original => ({ ...(/** @type {any} */ (await original())), homedir: () => machine.home, userInfo: () => ({ uid: 501 }) }));
 /** GitHub's releases, for the executable: the latest one, and the files it downloads by URL. */
 vi.mock("../scripts/release-feed.mjs", () => ({
+    ANSWER_WAIT_MS: 60_000,
     latestRelease: async () => machine.release,
     download: async url => {
         machine.downloads.push(url);
@@ -115,8 +118,13 @@ vi.mock("node:child_process", async () => {
         fs.writeFileSync(join(app, "Contents", "Resources", "Scripts", "main.scpt"), source);
     };
     /** The clone: the tag it is at, the remote's tags, the notes of a fetched tag, and the checkouts made. */
-    const git = (args, answer) => {
+    const git = (args, answer, options) => {
         if (args[0] === "status") return answer(true, machine.dirty);
+        // A remote that stops answering: without a timeout the check would wait forever, with one Node ends git.
+        if (machine.hangs.includes(args[0])) {
+            if (options.timeout === undefined) throw new Error(`git ${args[0]} would hang`);
+            return { error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }), status: null, stdout: "", stderr: "" };
+        }
         if (args[0] === "describe") return answer(Boolean(machine.at), `${machine.at}\n`, "fatal: no tag exactly matches\n");
         if (args[0] === "ls-remote") return answer(machine.remote !== null, (machine.remote ?? []).map(tag => `0123abc\trefs/tags/${tag}\n`).join(""), "fatal: unable to access\n");
         if (args[0] === "tag") return answer(true, `${machine.notes}\n`);
@@ -137,7 +145,7 @@ vi.mock("node:child_process", async () => {
             if (command === machine.missing) return { error: new Error(`spawnSync ${command} ENOENT`), status: null };
             const answer = (ok, stdout = "", stderr = "") => ({ status: ok ? 0 : 1, stdout: options.stdio === "pipe" ? stdout : null, stderr: options.stdio === "pipe" ? stderr : null });
             const line = args.join(" ");
-            if (command === "git") return git(args, answer);
+            if (command === "git") return git(args, answer, options);
             if (line === "check-discord") machine.onCheck();
             if (command === "pnpm") return answer({ "check-discord": machine.check, build: machine.build, inject: machine.inject, "install --frozen-lockfile": machine.install, bootstrap: machine.setup }[line]);
             // The release's executable, run for its own steps.
@@ -731,6 +739,17 @@ test("update: offline it only notes in the log that releases weren't checked", a
     await main("run");
     assert.deepEqual(machine.runs, UP_TO_UPDATE.slice(0, 3));
     assert.deepEqual(logged.mock.calls, [["Releases not checked: fatal: unable to access"]]);
+});
+
+test("update: a remote that stops answering ends the check within a minute, so the next one can run", async () => {
+    Object.assign(machine, AT_RELEASE, { hangs: ["ls-remote"] });
+    await main("run");
+    assert.deepEqual(machine.runs, UP_TO_UPDATE.slice(0, 3));
+    assert.deepEqual(logged.mock.calls, [["Releases not checked: git ended: no answer in 60000 ms"]]);
+    Object.assign(machine, AT_RELEASE, { hangs: ["fetch"], runs: [] });
+    vi.resetModules();
+    await assert.rejects(main("run"), { message: "git failed: git ended: no answer in 60000 ms" });
+    assert.deepEqual(machine.runs.at(-1), failure(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
 });
 
 test("update: a clone with local changes, at a tag that isn't a release, or off any tag is never updated", async () => {
