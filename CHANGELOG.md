@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-17
+
+Tested with Discord 0.0.428 for macOS, stable web client build 696846.
+
 ### Added
 - Claude starts the messages it writes as itself, not for you, with «🤖 ».
 
