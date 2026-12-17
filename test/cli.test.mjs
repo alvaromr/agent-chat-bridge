@@ -70,7 +70,7 @@ test("list and unread: known kinds and filters", () => {
     usage(["list", "servidor"]);
     assert.deepEqual(request(["list"]), { list: true });
     assert.deepEqual(request(["list", "canal", "hilo"]), { list: true, kinds: ["canal", "hilo"] });
-    assert.deepEqual(request(["unread", "dm", "grupo", "--server", "mtx"]), { unread: true, kinds: ["dm", "grupo"], server: "mtx" });
+    assert.deepEqual(request(["unread", "dm", "grupo", "--server", "juegos"]), { unread: true, kinds: ["dm", "grupo"], server: "juegos" });
 });
 
 test("read: --limit is a number", () => {

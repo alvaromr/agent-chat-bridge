@@ -25,7 +25,7 @@ test("list and unread: known kinds only", () => {
 });
 
 test("shared filters: dates and server", () => {
-    ok({ list: true, since: 0, until: Date.now(), server: "mtx" });
+    ok({ list: true, since: 0, until: Date.now(), server: "juegos" });
     no({ list: true, since: -1 });
     no({ list: true, until: 1.5 });
     ok({ list: true, server: "m" });
