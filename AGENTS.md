@@ -89,11 +89,11 @@ No new code reaches Discord without a review first (see «Review»). When in dou
   real stores answer the CLI in the shape faked (`pnpm live`), publishing nothing, asking nothing of the API and
   showing no content; `smoke-os.mjs` runs the system's side for real (`pnpm smoke-os`); the last runs the real
   dictation worker.
-- `scripts/check-discord/`: `pnpm check-discord`, the CLI's command, on `node:test` too, which the scheduled re-patch runs before it
-  patches. `code.mjs` finds the patches and the pieces of `mod/` in the Discord code of its HTTP cache (`cache.mjs`),
-  without running it or reading the API responses the cache also holds, and `css.mjs` measures there the contrast of
-  what `mod/` colours in every Discord theme. They read `mod/`'s and the plugins' sources where `scripts/bundle.mjs`
-  says the files are.
+- `scripts/check-discord/`: `pnpm check-discord`, the CLI's command, on `node:test` too, which the scheduled re-patch
+  runs before it patches. `code.mjs` finds the patches and the pieces of `mod/` in the Discord code of its HTTP cache
+  (`cache.mjs`), without running it or reading the API responses the cache also holds, and `css.mjs` measures there the
+  contrast of what `mod/` colours in every Discord theme. They read `mod/`'s and the plugins' sources where
+  `scripts/bundle.mjs` says the files are.
 - `.github/workflows/ci.yml`: on every push and pull request, the unit tests and `pnpm smoke-os` on Windows and Linux
   (GitHub's `windows-latest` and `ubuntu-latest`), the systems no one runs them on by hand. The gate stays the
   pre-commit hook, on macOS. `.github/workflows/release.yml`: on the push of a release tag, the executables built on a

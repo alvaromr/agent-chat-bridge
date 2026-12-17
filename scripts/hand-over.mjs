@@ -28,8 +28,8 @@ const MINUTE_MS = 60_000;
 export const unattended = (/** @type {Step} */ step) => step === "run" || step === "apply";
 /**
  * How long a step gets. Most take seconds, but macOS may first ask the user something about the helper app.
- * `check-discord` reads Discord's whole HTTP cache, which takes longer where macOS checks each file. The unattended
- * ones wait for dialogs, which may stay open over a weekend.
+ * `check-discord` opens thousands of files of Discord's HTTP cache, which takes longer where macOS checks each one. The
+ * unattended ones wait for dialogs, which may stay open over a weekend.
  */
 export function stepWait(/** @type {Step} */ step) {
     if (unattended(step)) return 3 * 24 * 60 * MINUTE_MS;
