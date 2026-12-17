@@ -2,8 +2,9 @@
 
 A bridge between an AI agent and your Discord, with you confirming everything it publishes. A minimal patch of the
 official Discord desktop app for macOS and Windows, and experimentally for Linux (Requirements), adds two plugins
-backed by a local `claude -p`: Corrector (spelling fixes) and Autorespuesta (reply drafts in the user's tone); Dictation, which writes what you say into the chat box with a local
-Whisper model; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
+backed by a local `claude -p`: Corrector (spelling fixes) and Autorespuesta (reply drafts in the user's tone);
+Dictation, which writes what you say into the chat box with a local Whisper model; and the `agent-chat-bridge` CLI to
+use Discord from Claude Code.
 
 ## Highlights
 - **Claude reads your chats and answers for you.** Ask Claude Code what's new on Discord, to sum up a chat or to

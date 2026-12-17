@@ -9,13 +9,14 @@ What differs between macOS, Windows and Linux lives in one place per side, and e
 - `mod/src/platform.mts`: the app's folder and the CLI's socket (a named pipe on Windows), for `mod/` and the scripts.
 - `plugins/shared/run.ts` (`claudeProcess`): where `claude` is and the environment it runs with.
 - `scripts/os/`: one module per system with the same exports (where Discord is, running, whether the system lets its
-  folder be read and which app does what touches it if not, whether it can be patched yet, whether Discord would see what is written, which on Windows a packaged app's container hides, how Claude Code
-  installs, quit and open it, dialogs and notices, how pnpm and the patch run, and the scheduler of `pnpm repatch`),
-  chosen by `scripts/os/index.mjs`; `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what all three do
-  (Discord installs itself into the user's folder, one `app-<version>` per update, and starts the newest). On macOS,
-  since Discord 0.0.424, `/Applications` holds only a launcher (`darwin.mjs`), and a new `app-<version>` is patched
-  only once Discord has run from it unpatched («When Discord updates»). A new difference goes into each module, never
-  into a caller.
+  folder be read and which app does what touches it if not, whether it can be patched yet, whether Discord would see
+  what is written, which on Windows a packaged app's container hides, how Claude Code installs, quit and open it,
+  dialogs and notices, how pnpm and the patch run, and the scheduler of `pnpm repatch`), chosen by
+  `scripts/os/index.mjs`; `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what all three do (Discord
+  installs itself into the user's folder, one `app-<version>` per update, and starts the newest). On macOS, since
+  Discord 0.0.424, `/Applications` holds only a launcher (`darwin.mjs`), and a new `app-<version>` is patched only once
+  Discord has run from it unpatched («When Discord updates»). A new difference goes into each module, never into a
+  caller.
 - Dictation runs only on Apple Silicon Macs (`dictation/src/platform.ts`).
 
 ## Guiding principle
@@ -130,8 +131,9 @@ Defined in `package.json`.
   after a change to `dictation/src/worker.ts`, `dictation/worker/` or its packages.
 - `pnpm smoke-os`: the system's side for real, without Discord: the CLI against a socket of its own (a named pipe on
   Windows), the check of a running Discord, on macOS the helper app doing a step for a program denied the folder (a
-  stand-in folder and step) and, on CI's Windows machine only, a notice, the scheduled task and its
-  PowerShell script, and the sign-in Run value that replaces the task where Windows blocks it, with its script. CI runs it on Windows and Linux; run it after a change to `scripts/os/` or `mod/src/platform.mts`.
+  stand-in folder and step) and, on CI's Windows machine only, a notice, the scheduled task and its PowerShell script,
+  and the sign-in Run value that replaces the task where Windows blocks it, with its script. CI runs it on Windows and
+  Linux; run it after a change to `scripts/os/` or `mod/src/platform.mts`.
 - `pnpm check-discord`: patches, pieces and the contrast of what `mod/` colours, in every theme, against the last
   Discord version the app loaded; Discord need not be open. Run it after a change to `mod/`'s or the plugins' colours.
 - `pnpm inject` / `pnpm uninject`: patch (or re-patch) Discord with `mod/`, or remove the patch. Discord closed.
@@ -186,13 +188,14 @@ Defined in `package.json`.
    outside the repo, deleted at the end.
 6. **Dependencies**: development tools only; nothing from `node_modules` reaches Discord except what esbuild bundles
    from this repo. The one exception, outside Discord: the release's executable bundles `typescript`, which
-   `check-discord` parses Discord's cached code with, without running it. Exact versions, no install scripts (`allowBuilds` in `pnpm-workspace.yaml`), and a `trustPolicy`
-   exception only for an exact, reviewed version, with its reason next to it. The dictation worker's Python packages
-   (`dictation/worker/uv.lock`) run on this machine, outside Discord, the worker's without network and its `dev`
-   group's (Ruff and ty, the gate's) as development tools: exact versions with their hashes, wheels only (no build
-   code runs on install), and at least 7 days old when locked (`exclude-newer`). uv and Python are pinned as well
-   (`required-version` and `dictation/worker/.python-version`; why they stay where they are:
-   `docs/decisions/uv-follows-the-machine.md` and `docs/decisions/worker-on-python-3.12.md`).
+   `check-discord` parses Discord's cached code with, without running it. Exact versions, no install scripts
+   (`allowBuilds` in `pnpm-workspace.yaml`), and a `trustPolicy` exception only for an exact, reviewed version, with its
+   reason next to it. The dictation worker's Python packages (`dictation/worker/uv.lock`) run on this machine, outside
+   Discord, the worker's without network and its `dev` group's (Ruff and ty, the gate's) as development tools: exact
+   versions with their hashes, wheels only (no build code runs on install), and at least 7 days old when locked
+   (`exclude-newer`). uv and Python are pinned as well (`required-version` and `dictation/worker/.python-version`; why
+   they stay where they are: `docs/decisions/uv-follows-the-machine.md` and
+   `docs/decisions/worker-on-python-3.12.md`).
 
 ## Review
 Mandatory before each `pnpm inject`, and before committing any change in `plugins/`, `mod/`, `dictation/`, `scripts/`,
