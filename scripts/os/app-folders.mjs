@@ -4,16 +4,13 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-/** An app folder's version as numbers, or null for any other folder. */
-const appVersion = name => name.match(/^app-(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number) ?? null;
-const newer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+import { newest } from "../versions.mjs";
 
 /** The newest app folder in `discord`, or null when there is none. */
 export function newestApp(discord) {
     if (!existsSync(discord)) return null;
-    const apps = readdirSync(discord).filter(name => appVersion(name));
-    const newest = apps.sort((a, b) => newer(/** @type {number[]} */ (appVersion(b)), /** @type {number[]} */ (appVersion(a))))[0];
-    return newest ? join(discord, newest) : null;
+    const app = newest(readdirSync(discord), "app-");
+    return app && join(discord, app);
 }
 
 /** Its resources, where Windows and Linux keep them. */

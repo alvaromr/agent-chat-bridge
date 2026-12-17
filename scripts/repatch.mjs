@@ -24,6 +24,7 @@ import { system } from "./os/index.mjs";
 import { ANSWER_WAIT_MS, download, latestRelease } from "./release-feed.mjs";
 import { RELEASE_KEY } from "./release-key.mjs";
 import { setUpDictation } from "./setup-dictation.mjs";
+import { isNewer, newest, versionOf } from "./versions.mjs";
 
 /** The last Discord version seen patched: without the patch later, it was removed by hand (`pnpm uninject`) and stays so. */
 const SEEN = join(STATE, "repatch-seen-version");
@@ -301,13 +302,14 @@ async function loadUpdate() {
     else await repatch(TEXT.updateWaits);
 }
 
-/** A release tag's x.y.z as numbers, or null for any other tag. */
-function release(tag) {
-    const parts = tag.match(/^v(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number);
-    return parts ?? null;
-}
+/** A release tag's x.y.z as numbers, or null for any other tag. @param {string} tag */
+const release = tag => versionOf(tag, "v");
 
-const newer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+/** Whether `tag` is a release newer than `current`, the tag of the one installed. @param {string} tag @param {string} current */
+function comesAfter(tag, current) {
+    const version = release(tag);
+    return !!version && isNewer(version, /** @type {[number, number, number]} */ (release(current)));
+}
 
 /** The newest release tag on the remote, or null when it can't be listed (offline, say), which only the log notes. */
 function latestTag() {
@@ -317,8 +319,7 @@ function latestTag() {
         return null;
     }
     // Stryker disable next-line StringLiteral: a line without a tag, as the last empty one, is no release either way.
-    const tags = listed.stdout.split("\n").map(line => line.split("refs/tags/")[1] ?? "").filter(tag => release(tag));
-    return tags.sort((a, b) => newer(/** @type {number[]} */ (release(b)), /** @type {number[]} */ (release(a))))[0] ?? null;
+    return newest(listed.stdout.split("\n").map(line => line.split("refs/tags/")[1] ?? ""), "v");
 }
 
 /** Offers a release newer than the clean release tag the clone is at, once; on a yes, installs it and reloads Discord. */
@@ -329,7 +330,7 @@ async function checkUpdate() {
     // Only a clone installed at a release, as it was left: a development clone, or local changes, stay as they are.
     if (!release(current) || output("git", ["status", "--porcelain"])) return;
     const latest = latestTag();
-    if (!latest || newer(/** @type {number[]} */ (release(latest)), /** @type {number[]} */ (release(current))) <= 0) return;
+    if (!latest || !comesAfter(latest, current)) return;
     if (!firstSeen(RELEASE_SEEN, latest)) return;
     // The tag's objects only: nothing of it runs before the user's yes.
     output("git", ["fetch", "--no-tags", "origin", `refs/tags/${latest}:refs/tags/${latest}`], ANSWER_WAIT_MS);
@@ -371,8 +372,7 @@ async function checkRelease() {
     rmSync(`${process.execPath}.old`, { force: true });
     const current = `v${VERSION}`;
     const latest = await latestRelease();
-    const tag = latest && release(latest.tag);
-    if (!latest || !tag || newer(tag, /** @type {number[]} */ (release(current))) <= 0) return;
+    if (!latest || !comesAfter(latest.tag, current)) return;
     const name = executableName(process.platform, process.arch);
     const [url, signatureUrl] = [latest.files[name], latest.files[`${name}.sig`]];
     if (!url || !signatureUrl) {

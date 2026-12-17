@@ -26,7 +26,8 @@ export default {
         "scripts/release-key.mjs",
         "scripts/os/*.mjs",
         "scripts/repatch.mjs",
-        "scripts/setup-dictation.mjs"
+        "scripts/setup-dictation.mjs",
+        "scripts/versions.mjs"
     ],
     incremental: true,
     // Safety limit: few processes at once. The per-mutant timeout stays Stryker's default; on a loaded machine, raise

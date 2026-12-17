@@ -1,10 +1,7 @@
 // The changelog step of a release (scripts/release.mjs). No I/O, so test/ loads it directly.
+import { isNewer, versionOf } from "./versions.mjs";
 
-const VERSION = /^\d+\.\d+\.\d+$/;
 const UNRELEASED = /^## \[Unreleased\]\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
-
-/** Zero-padded parts, so that comparing two keys as strings compares the versions. @param {string} version */
-const key = version => version.split(".").map(part => part.padStart(9, "0")).join();
 
 /**
  * Moves the entries under `[Unreleased]` in CHANGELOG.md to a section for `version`, dated and opened by the Discord
@@ -17,8 +14,10 @@ const key = version => version.split(".").map(part => part.padStart(9, "0")).joi
  * @param {{ app: string, build: string, channel: string }} discord the version of the Discord the release was tested with
  */
 export function releaseChangelog(changelog, version, previous, date, discord) {
-    if (!VERSION.test(version)) throw new Error(`Not a version (x.y.z): ${version}`);
-    if (key(version) <= key(previous)) throw new Error(`${version} does not come after ${previous}`);
+    const next = versionOf(version);
+    if (!next) throw new Error(`Not a version (x.y.z): ${version}`);
+    const current = /** @type {[number, number, number]} */ (versionOf(previous));
+    if (!isNewer(next, current)) throw new Error(`${version} does not come after ${previous}`);
     const section = UNRELEASED.exec(changelog);
     if (!section) throw new Error("CHANGELOG.md has no [Unreleased] section");
     const entries = /** @type {string} */ (section[1]).trim();
