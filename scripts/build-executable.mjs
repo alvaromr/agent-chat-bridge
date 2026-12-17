@@ -32,11 +32,11 @@ const TARGETS = {
  * Dictation's uv for the one executable that carries Dictation, the macOS one for Apple Silicon: the version
  * dictation/worker/pyproject.toml requires, pinned by the SHA-256 of astral-sh/uv's release.
  */
-const UV_VERSION = "0.13.10";
+const UV_VERSION = "0.13.13";
 const UV = {
     target: "darwin-arm64",
     archive: "uv-aarch64-apple-darwin.tar.gz",
-    sha256: "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d",
+    sha256: "9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5",
     binary: "uv-aarch64-apple-darwin/uv"
 };
 
