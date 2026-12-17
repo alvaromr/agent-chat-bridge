@@ -6,13 +6,16 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 ## [Unreleased]
 
 ### Changed
+- With Phoenix, Discord's new native app, `install` and `inject` patch nothing and say why, and how to go back to the
+  usual Discord: the plugins can't work in Phoenix. The scheduled check says it once, and patches Discord by itself after
+  you go back.
 - `check-discord` is several times faster: it opens only the files it needs from Discord's cache, instead of all of them
   three times.
 
 ### Fixed
-- On macOS, `install` and `inject` could ask to restart Discord again and again though it had started: they now also
-  recognise it where macOS lists its processes without their path, and say so when Discord runs from a version other
-  than the one to patch.
+- On macOS, `install` and `inject` asked to restart Discord again and again when what ran was Phoenix. They now also
+  recognise Discord where macOS lists its processes without their path, and say so when it runs from a version other than
+  the one to patch.
 - On macOS 27, a command that waits for the helper app «Reparchear Discord (agent-chat-bridge)» could wait forever and
   print nothing. It now says that it waits, stops after 5 minutes (15 for `check-discord`) and says what to do, and the
   app writes to the log what each step did. The scheduled check no longer waits forever for `check-discord` either, nor

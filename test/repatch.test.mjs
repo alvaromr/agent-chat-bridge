@@ -359,9 +359,81 @@ test("inject: under the launcher, it refuses to patch a version that hasn't run 
     const { patch } = await import("../scripts/inject.mjs");
     assert.throws(() => patch("install"), { message: "exit 1" });
     assert.deepEqual(errors.mock.calls, [[NOT_RUN]]);
-    assert.deepEqual(machine.runs, [PS], "nothing patched, and Discord not even looked for");
+    assert.deepEqual(machine.runs, [PS, PS], "nothing patched, and Discord not even looked for");
     assert.throws(() => patch("uninstall"), { message: "exit 1" });
     assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "not refused: it got to the restore");
+});
+
+/** Discord's launcher set to start Phoenix, as Discord's own switch leaves its settings. */
+const choosePhoenix = (text = 'distribution = "phoenix"\n') => writeFileSync(join(DISCORD(), "launcher_settings.toml"), text);
+const PHOENIX = "Discord está en Phoenix, su app nueva, y los plugins de agent-chat-bridge no funcionan en ella: Phoenix no usa el código que el "
+    + "parche cambia. Para tenerlos, vuelve al Discord de siempre: en Discord, Ajustes de usuario → Phoenix → «Revertir el cambio».";
+const PHOENIX_RUNNING = () => join(DISCORD(), "phoenix-2.0.101652", "Discord.app", "Contents", "MacOS", "Discord");
+
+test("discord-app: Phoenix is told by what Discord's launcher starts, or by what runs, and the app in /Applications never is", async () => {
+    launcher("0.0.428");
+    const { phoenixBlocked } = await import("../scripts/discord-app.mjs");
+    assert.equal(phoenixBlocked(), null, "no settings: the launcher starts the app");
+    for (const text of ['# a comment\r\n  distribution="phoenix" # chosen\r\n[other]\n', 'distribution = "phoenix"']) {
+        choosePhoenix(text);
+        assert.equal(phoenixBlocked(), PHOENIX, text);
+    }
+    for (const text of ['distribution = "app"\n', '[other]\ndistribution = "phoenix"\n', '# distribution = "phoenix"\n', ""]) {
+        choosePhoenix(text);
+        assert.equal(phoenixBlocked(), null, text);
+    }
+    machine.processes = [PHOENIX_RUNNING()];
+    assert.equal(phoenixBlocked(), PHOENIX);
+    Object.assign(machine, { installed: true, runs: [] });
+    assert.equal(phoenixBlocked(), null);
+    assert.deepEqual(machine.runs, []);
+});
+
+test("inject: it refuses to patch a Discord that is Phoenix, saying how to go back, and still restores the app", async () => {
+    launcher("0.0.428");
+    machine.processes = [PHOENIX_RUNNING()];
+    machine.running = false;
+    throwingExit();
+    const { patch } = await import("../scripts/inject.mjs");
+    assert.throws(() => patch("install"), { message: "exit 1" });
+    assert.deepEqual(errors.mock.calls, [[`${PHOENIX} Cuando Discord se haya reiniciado y cargado, repite.`]]);
+    assert.throws(() => patch("uninstall"), { message: "exit 1" });
+    assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "it got to the restore");
+});
+
+test("repatch: while Discord is Phoenix the check says once that the plugins don't work there, and goes on by itself once it isn't", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    const told = failure(`${PHOENIX} Cuando vuelvas, lo parchearé yo.`);
+    for (const runs of [[told, DESCRIBE], [DESCRIBE]]) {
+        machine.runs = [];
+        vi.resetModules();
+        await main("run");
+        assert.deepEqual(machine.runs, runs, "neither quit nor opened, and it still looks for a release");
+        assert.deepEqual(logged.mock.calls.at(-1), ["Discord is Phoenix, which can't be patched"]);
+    }
+    choosePhoenix('distribution = "app"\n');
+    Object.assign(machine, { processes: started("0.0.428"), runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.ok(actions().includes(`open ${HELPER()}`), "back in the app, it is patched");
+    choosePhoenix();
+    machine.runs = [];
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(actions(), [told, DESCRIBE], "Phoenix again is told again");
+});
+
+test("update: while Discord is Phoenix, a release is offered and installed without quitting it, and the user told how to finish", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    Object.assign(machine, { at: "v0.2.0", remote: ["v0.3.0"] });
+    await main("run");
+    assert.equal(machine.at, "v0.3.0");
+    assert.ok(machine.runs.some(run => run.includes("¿La instalo? Discord no se cerrará: está en Phoenix, donde los plugins no funcionan.")));
+    assert.equal(machine.runs.includes(QUIT), false);
+    assert.equal(machine.runs.at(-1), failure("La versión nueva de agent-chat-bridge está instalada, pero Discord está en Phoenix, su app nueva, "
+        + "en la que los plugins no funcionan. Cuando vuelvas al Discord de siempre, ciérralo y ejecuta pnpm inject en tu terminal."));
 });
 
 const NO_ACCESS = () => `macOS protege la carpeta de Discord (${DISCORD()}) y no deja que la lea «${NAME}», la app que lo hace por `
@@ -372,7 +444,7 @@ const ANSWER = () => state(`helper-answer-${process.pid}.json`);
 /** How the helper app is started for a step: an instance of its own, in the background, waited for. */
 const handOver = step => `open -W -n -g --env AGENT_CHAT_BRIDGE_STEP=${step} --env AGENT_CHAT_BRIDGE_ANSWER=${ANSWER()} ${HELPER()}`;
 /** What whoever runs a command reads while the helper app does its step. */
-const ASKING = [`Se lo pido a «${NAME}» y espero su respuesta, 5 minutos como mucho.`];
+const ASKING = [`Se lo pido a «${NAME}» y espero su respuesta, 5 minutos como mucho. Mientras tanto no saldrá nada más aquí.`];
 /** Makes this process one the helper app started for a step. */
 const insideHelper = () => void vi.stubEnv("AGENT_CHAT_BRIDGE_ANSWER", ANSWER());
 const throwingExit = () => void vi.spyOn(process, "exit").mockImplementation(code => {
@@ -437,7 +509,7 @@ test("hand over: a helper app that doesn't answer is waited for so long and no m
     assert.equal(machine.runs.at(-1), handOver("access"), "no setting is opened: nothing says a permission is missing");
     machine.silentHelper = true;
     assert.equal(hand("check-discord"), false);
-    assert.deepEqual(errors.mock.calls.slice(2), [[`Se lo pido a «${NAME}» y espero su respuesta, 15 minutos como mucho.`],
+    assert.deepEqual(errors.mock.calls.slice(2), [[ASKING[0]?.replace("5 minutos", "15 minutos")],
         [`«${NAME}» no ha respondido en 15 minutos, así que dejo de esperar. Si macOS te pregunta algo sobre esa app, permítelo y repite. Si no, `
             + `mira ${LOG()}: dice qué estaba haciendo.`]]);
     assert.throws(() => hand("run"), { message: new RegExp(`^«${NAME.replace(/[()]/g, "\\$&")}» no ha respondido en 4320 minutos`) },
@@ -769,7 +841,7 @@ test("os: each system has its module, and any other fails saying which ones work
 test("repatch: without Discord installed it only looks for a release", async () => {
     machine.installed = false;
     await main("run");
-    assert.deepEqual(machine.runs, [DESCRIBE]);
+    assert.deepEqual(actions(), [DESCRIBE]);
     assert.deepEqual(logged.mock.calls, [["Discord is not installed"]]);
 });
 

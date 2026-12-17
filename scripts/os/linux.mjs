@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { APP_NAME } from "../../mod/src/name.mts";
 import { appDataDir } from "../../mod/src/platform.mts";
-import { newestResources } from "./app-folders.mjs";
+import { newestResources, startsPhoenix } from "./app-folders.mjs";
 import { exec } from "./exec.mjs";
 import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWord } from "./posix.mjs";
 
@@ -20,7 +20,9 @@ const UNITS = join(CONFIG, "systemd", "user");
 /** What a desktop dialog needs from the session that installed the units, which systemd doesn't pass on. */
 const SESSION = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
 
-export const resources = () => newestResources(join(CONFIG, "discord"));
+const DISCORD = join(CONFIG, "discord");
+export const resources = () => newestResources(DISCORD);
+export const usesPhoenix = () => startsPhoenix(DISCORD);
 export const logFile = (/** @type {string} */ state) => join(state, "repatch.log");
 export const permissionHint = "";
 /** Only macOS keeps other programs out of Discord's folder (darwin.mjs). */

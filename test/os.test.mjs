@@ -3,7 +3,7 @@
 // and a temporary home. What a real run checked, and what not, is in docs/decisions/linux-untested.md. macOS's side is in
 // test/repatch.test.mjs. Run with `pnpm test`.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,6 +162,16 @@ test("win32 and linux: Discord can be patched before it has run, by this process
         assert.deepEqual([system.handOver(), system.serveStep(), system.writeHint()], [null, false, ""]);
     }
     assert.deepEqual(machine.runs, []);
+});
+
+test("win32 and linux: Phoenix is told by what Discord's launcher starts", async () => {
+    const systems = /** @type {const} */ ([[await win32(), join(home, "Local", "Discord")], [await linux(), join(home, "config", "discord")]]);
+    for (const [system, discord] of systems) {
+        assert.equal(system.usesPhoenix(), false);
+        mkdirSync(discord, { recursive: true });
+        writeFileSync(join(discord, "launcher_settings.toml"), 'distribution = "phoenix"\n');
+        assert.equal(system.usesPhoenix(), true);
+    }
 });
 
 test("win32: without LOCALAPPDATA, Discord is looked for under the user's AppData\\Local", async () => {

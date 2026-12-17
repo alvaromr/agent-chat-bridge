@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { executableName, INSTALLED, STATE, unpack, UV, VERSION } from "./bundle.mjs";
-import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
+import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, phoenixBlocked, resources } from "./discord-app.mjs";
 import { agent as scheduledAgent, ANSWER_MARGIN_MS, handOver, LOG, stepWait, unattended as isUnattended } from "./hand-over.mjs";
 import { exec, output } from "./os/exec.mjs";
 import { system } from "./os/index.mjs";
@@ -34,6 +34,8 @@ const ASKED = join(STATE, "repatch-asked-version");
 const TOLD = join(STATE, "repatch-told");
 /** What TOLD keeps while the check can't read Discord's folder, nor so its version. */
 const NO_ACCESS = "access";
+/** What it keeps while Discord is Phoenix, which no version of the patch works in. */
+const PHOENIX = "phoenix";
 /** Left for `apply` when Discord was closed, so that it stays closed. */
 const KEEP_CLOSED = join(STATE, "repatch-keep-closed");
 /** The last release offered: it offers each one once. */
@@ -90,6 +92,10 @@ const TEXT = {
     updateNoAccess: "La versión nueva de agent-chat-bridge está instalada, pero el sistema no deja que la comprobación lea la "
         + "carpeta de Discord, así que falta ponerla en Discord: ciérralo y ejecuta "
         + `${INSTALLED ? "agent-chat-bridge install" : "pnpm inject"} en tu terminal.`,
+    afterPhoenix: "Cuando vuelvas, lo parchearé yo.",
+    updatePhoenix: "La versión nueva de agent-chat-bridge está instalada, pero Discord está en Phoenix, su app nueva, en la que los "
+        + "plugins no funcionan. Cuando vuelvas al Discord de siempre, ciérralo y ejecuta "
+        + `${INSTALLED ? "agent-chat-bridge install" : "pnpm inject"} en tu terminal.`,
     failed: step => [`No se ha podido volver a parchear Discord: ha fallado ${CLI} ${step}. Mira ${LOG}.`, system.permissionHint]
         .filter(Boolean).join(" "),
     done: version => `Discord ${version} vuelve a estar parcheado.`,
@@ -98,7 +104,9 @@ const TEXT = {
         + (accessBlocked()
             ? "Luego tendrás que terminar tú con un comando, que te diré, porque el sistema no deja que la comprobación lea "
             + "la carpeta de Discord."
-            : "Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará."),
+            : phoenixBlocked()
+                ? "Discord no se cerrará: está en Phoenix, donde los plugins no funcionan."
+                : "Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará."),
     install: "Instalar",
     updateFailed: (latest, current) => `No se ha podido instalar la versión ${latest.slice(1)}: ha fallado su instalación. `
         + `Sigues con la ${current.slice(1)}. Mira ${LOG}.`,
@@ -276,7 +284,13 @@ async function checkPatch() {
         if (firstSeen(TOLD, NO_ACCESS)) alert(TEXT.noAccess);
         return;
     }
-    if (noted(TOLD) === NO_ACCESS) rmSync(TOLD); // so that losing the access again is told again
+    const phoenix = phoenixBlocked();
+    if (phoenix) {
+        console.log("Discord is Phoenix, which can't be patched");
+        if (firstSeen(TOLD, PHOENIX)) alert(`${phoenix} ${TEXT.afterPhoenix}`);
+        return;
+    }
+    if ([NO_ACCESS, PHOENIX].includes(noted(TOLD) ?? "")) rmSync(TOLD); // so that either is told again if it comes back
     if (!system.resources()) {
         console.log("Discord is not installed");
         return;
@@ -313,9 +327,10 @@ async function checkPatch() {
     if (!isPatched()) await repatch(TEXT.stillRunning);
 }
 
-/** Has Discord load the release just installed, or tells the user how to, where the check can't read its folder. */
+/** Has Discord load the release just installed, or tells the user how to, where the check can't read its folder or it is Phoenix. */
 async function loadUpdate() {
     if (accessBlocked()) alert(TEXT.updateNoAccess);
+    else if (phoenixBlocked()) alert(TEXT.updatePhoenix);
     else await repatch(TEXT.updateWaits);
 }
 

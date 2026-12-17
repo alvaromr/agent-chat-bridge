@@ -29,6 +29,8 @@ use Discord from Claude Code.
 - agent-chat-bridge is not affiliated with or endorsed by Discord or Anthropic.
 
 ## Requirements
+- Not Phoenix, Discord's new native app, which the patch can't work in: `install` then says how to go back to the usual
+  one (in Discord: User Settings → Phoenix → Switch Back).
 - Discord (stable), installed where each system keeps it:
   - macOS, tested: in `/Applications`. Since Discord 0.0.424, what is there is a launcher, and the app it starts is
     in `~/Library/Application Support/discord/app-<version>/`: the patch goes there, once Discord has started from it

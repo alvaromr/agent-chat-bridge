@@ -237,8 +237,9 @@ On macOS since Discord 0.0.424, Gatekeeper scans each `app-<version>` the first 
 patched before that start, macOS calls it damaged and won't open it, even once restored. So a new version is patched
 only after Discord has run from it unpatched, which is noted when Discord's helper processes are seen running from it
 (`patchBlocked` in `scripts/os/darwin.mjs`); `pnpm inject` otherwise refuses and says why: Discord hasn't started, runs
-from another version, or is listed without its path while there are several versions. The version that matters is the newest `app-<version>`: Discord moves to it on its next start, though closing it points its install
-state back at the old one. If Discord runs unpatched with a newer version pending (`runningUnpatched`), as when the
+from another version, or is listed without its path while there are several versions. The version that matters is the
+newest `app-<version>`: Discord moves to it on its next start, though closing it points its install state back at the
+old one. If Discord runs unpatched with a newer version pending (`runningUnpatched`), as when the
 updater sets one up right after a start, the user's yes quits it, starts the new one, checks it with `check-discord`
 and then patches it (`startUnpatched` in `scripts/repatch.mjs`); if it doesn't fit, Discord stays open in it,
 unpatched. While Discord is closed, or still runs patched, the check waits: the new version starts when the user next
@@ -249,10 +250,17 @@ denied the folder (`accessBlocked` in `scripts/os/darwin.mjs`), the helper does 
 `check-discord`, `uninstall`, `run` and `apply` start it for that step and wait for its answer (`handOver` there), and
 everything the step starts has the helper's permissions (`docs/decisions/helper-holds-the-permissions.md`). Each wait has
 a limit (`stepWait` in `scripts/hand-over.mjs`), the user reads that it waits and what to do if it passes, and the helper
-writes each step's start and end to the log. New code that reads or writes Discord's folder goes through `handOver` too. Without the helper's access nothing is patched, restored,
-installed or uninstalled; the check says so once and still offers releases, which the user then finishes by hand.
-Elsewhere, macOS 26 included, each program does its own work. Whether a patched Discord works on macOS 27, and the helper
-gets its access there, isn't tested yet.
+writes each step's start and end to the log. New code that reads or writes Discord's folder goes through `handOver` too.
+Without the helper's access nothing is patched, restored, installed or uninstalled; the check says so once and still
+offers releases, which the user then finishes by hand. Elsewhere, macOS 26 included, each program does its own work. On
+macOS 27 the helper gets its access and `check-discord` works through it; whether a patched Discord works there isn't
+tested yet.
+Beside `app-<version>`, Discord's launcher may install Phoenix, Discord's new app, as `phoenix-<version>`: a native
+program (its binary is built on GPUI) without `app.asar`, so neither the loader nor `mod/`, which changes the web
+client's code, can work in it, and its signed binary is not to be patched. Discord's own switch, in its settings, writes which one starts in `launcher_settings.toml` (`distribution = "phoenix"`; `"app"`, or no line, is
+the app patched here). While it is Phoenix (`usesPhoenix` in each `scripts/os/` module), `inject` refuses, saying how to
+switch back, and the check says it once, quits nothing and goes on by itself after the switch. `check-discord` still
+reads what the app patched here last loaded.
 `pnpm live` stays manual.
 If a patch or piece is no longer found (`pnpm check-discord`, or the settings modal with Discord open), find what
 changed in Discord's code (`docs/debugging.md`, method 3) and adapt `mod/`. `mod/` was first derived from Vencord

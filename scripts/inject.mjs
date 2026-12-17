@@ -6,7 +6,7 @@ import { dirname } from "path";
 
 import { asar } from "./asar.mjs";
 import { INSTALLED, modMain } from "./bundle.mjs";
-import { accessBlocked, asar as asarPath, discordRunning, original, patchBlocked, resources } from "./discord-app.mjs";
+import { accessBlocked, asar as asarPath, discordRunning, original, patchBlocked, phoenixBlocked, resources } from "./discord-app.mjs";
 import { handOver } from "./hand-over.mjs";
 import { system } from "./os/index.mjs";
 
@@ -17,6 +17,7 @@ const LOADER_MAX_BYTES = 4096;
 const TEXT = {
     usage: INSTALLED ? "Uso: agent-chat-bridge inject|uninject" : "Uso: node scripts/inject.mjs install|uninstall",
     running: "Cierra Discord antes.",
+    afterPhoenix: "Cuando Discord se haya reiniciado y cargado, repite.",
     noBuild: INSTALLED ? "Falta el parche: ejecuta agent-chat-bridge install." : "Falta mod/dist/main.js: ejecuta pnpm build.",
     strangeAsar: "Hay _app.asar y un app.asar que no es un cargador; revisa la carpeta resources de Discord a mano.",
     notLoader: "app.asar no es un cargador; revisa la carpeta resources de Discord a mano.",
@@ -65,6 +66,8 @@ export function patch(command) {
     if (handed) return;
     if (handed === false) process.exit(1); // the helper app has said why
     // Before the check of a running Discord: seeing it run from the app to patch is what lets the next try patch it.
+    const phoenix = accessBlocked() || command === "uninstall" ? null : phoenixBlocked();
+    if (phoenix) fail(`${phoenix} ${TEXT.afterPhoenix}`);
     const blocked = accessBlocked() ?? (command === "install" ? patchBlocked() : null);
     if (blocked) fail(blocked);
     if (discordRunning()) fail(TEXT.running);

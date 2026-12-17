@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 
 import { APP_NAME } from "../../mod/src/name.mts";
 import { REPO, STATE } from "../bundle.mjs";
-import { appFolders, newestApp } from "./app-folders.mjs";
+import { appFolders, newestApp, startsPhoenix } from "./app-folders.mjs";
 import { exec, output } from "./exec.mjs";
 import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWord } from "./posix.mjs";
 
@@ -63,7 +63,8 @@ const TEXT = {
         + "macOS no la deja parchear Discord.",
     revoke: `Quita «${HELPER_NAME}» de Gestión de las apps y, si está, de Archivos y carpetas.`,
     write: app => `Da a ${app} el permiso Gestión de las apps (Ajustes → Privacidad y seguridad) y repite.`,
-    asking: wait => `Se lo pido a «${HELPER_NAME}» y espero su respuesta, ${minutes(wait)} como mucho.`,
+    asking: wait => `Se lo pido a «${HELPER_NAME}» y espero su respuesta, ${minutes(wait)} como mucho. `
+        + "Mientras tanto no saldrá nada más aquí.",
     noAnswer: log => `«${HELPER_NAME}» no ha podido terminar. Mira ${log}.`,
     noAnswerYet: (wait, log) => `«${HELPER_NAME}» no ha respondido en ${minutes(wait)}, así que dejo de esperar. Si macOS te `
         + `pregunta algo sobre esa app, permítelo y repite. Si no, mira ${log}: dice qué estaba haciendo.`,
@@ -128,6 +129,12 @@ export const resources = () => ["app.asar", "_app.asar"].some(file => existsSync
 const executables = () => output("ps", ["-xo", "comm="]).split("\n");
 /** One of Discord's helpers, listed by its name alone: `Discord Helper (Renderer)`, whole, cut or in parentheses. */
 const HELPER_WITHOUT_PATH = /^\(?Discord Helper/;
+/**
+ * Whether Discord is Phoenix: the launcher starts it, or it is what runs. Never with the whole app in /Applications,
+ * which came before the launcher.
+ */
+export const usesPhoenix = () => resources() !== RESOURCES
+    && (startsPhoenix(DISCORD) || executables().some(path => path.startsWith(join(DISCORD, "phoenix-"))));
 /**
  * Why Discord can't be patched yet, or null. Gatekeeper scans an app the first time it starts and keeps the result for
  * that bundle: patched before that start, the scan finds its seal broken, and macOS calls the app damaged and won't
