@@ -53,11 +53,15 @@ function trackedFiles(/** @type {string[]} */ dirs) {
     return execFileSync("git", ["ls-files", "--", ...dirs], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
 }
 
-/** An archive's file, downloaded once into the cache, checked against its pinned SHA-256 and unpacked there. */
+/**
+ * An archive's file, downloaded once into the cache, checked against its pinned SHA-256 and unpacked there, in a folder
+ * of that SHA-256: uv's archives have the same name in every version, so a new one would find the old one's binary.
+ */
 async function fromArchive(/** @type {string} */ url, /** @type {{ archive: string, sha256: string, binary: string }} */ { archive, sha256, binary }) {
-    const file = join(CACHE, archive);
+    const dir = join(CACHE, sha256);
+    const file = join(dir, archive);
     if (!existsSync(file)) {
-        mkdirSync(CACHE, { recursive: true });
+        mkdirSync(dir, { recursive: true });
         const response = await fetch(url);
         if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         writeFileSync(file, new Uint8Array(await response.arrayBuffer()));
@@ -67,8 +71,8 @@ async function fromArchive(/** @type {string} */ url, /** @type {{ archive: stri
         rmSync(file);
         throw new Error(`${archive} has SHA-256 ${actual}, not the pinned ${sha256}`);
     }
-    if (!existsSync(join(CACHE, binary))) execFileSync("tar", ["-xf", file, "-C", CACHE]);
-    return join(CACHE, binary);
+    if (!existsSync(join(dir, binary))) execFileSync("tar", ["-xf", file, "-C", dir]);
+    return join(dir, binary);
 }
 
 /** Node's binary for a target. */
