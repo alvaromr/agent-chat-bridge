@@ -26,6 +26,8 @@ const fake = vi.hoisted(() => ({
     canRun: true,
     /** Why Discord's folder can't be read, or null. */
     blocked: /** @type {string | null} */ (null),
+    /** Whether what is handed to macOS's helper app goes well, or null where each process does its own work. */
+    handed: /** @type {boolean | null} */ (null),
     /** Whether `repatch install` could schedule the check. */
     scheduled: true,
     /**
@@ -65,6 +67,12 @@ vi.mock("../scripts/repatch.mjs", () => ({
         return fake.scheduled;
     }
 }));
+vi.mock("../scripts/hand-over.mjs", () => ({
+    handOver: step => {
+        if (fake.handed !== null) fake.steps.push(`hand over ${step}`);
+        return fake.handed;
+    }
+}));
 vi.mock("../scripts/discord-app.mjs", () => ({ accessBlocked: () => fake.blocked, original: () => fake.patched ? join(fake.home, "_app.asar") : join(fake.home, "none") }));
 // Each check runs as its module loads, as node:test runs a file's tests.
 vi.mock("../scripts/check-discord/code.mjs", () => (fake.steps.push("check code"), {}));
@@ -91,7 +99,7 @@ const LOGGED_IN = '{\n  "loggedIn": true,\n  "authMethod": "claude.ai"\n}\n';
 
 let out, err;
 beforeEach(() => {
-    Object.assign(fake, { home: mkdtempSync(join(tmpdir(), "install-")), steps: [], patched: true, sync: 0, download: 0, canRun: true, blocked: null, scheduled: true });
+    Object.assign(fake, { home: mkdtempSync(join(tmpdir(), "install-")), steps: [], patched: true, sync: 0, download: 0, canRun: true, blocked: null, handed: null, scheduled: true });
     fake.auth = { status: 0, stdout: LOGGED_IN };
     stubAppFolders(fake.home);
     mkdirSync(dirname(claudeBin()), { recursive: true });
@@ -178,6 +186,30 @@ test("install and uninstall: with Discord's folder blocked they say why and chan
     assert.deepEqual([out.mock.calls, err.mock.calls], [[], [["sin acceso"], ["sin acceso"]]]);
 });
 
+test("install: where macOS's helper app reads Discord's folder, it is asked first, and while it can't nothing changes", async () => {
+    asExecutable();
+    fake.handed = false;
+    await cli(["install"]);
+    assert.deepEqual([fake.steps, existsSync(state()), existsSync(skill())], [["hand over access"], false, false]);
+    Object.assign(fake, { handed: true, steps: [] });
+    await cli(["install"]);
+    assert.deepEqual(fake.steps, ["hand over access", "patch install", "repatch install"]);
+});
+
+test("uninstall and check-discord: where macOS's helper app reads Discord's folder, it does all of them", async () => {
+    asExecutable();
+    fake.handed = true;
+    await cli(["uninstall"]);
+    await cli(["check-discord"]);
+    assert.deepEqual(fake.steps, ["hand over uninstall", "hand over check-discord"]);
+});
+
+test("check-discord: with Discord's folder blocked it says why instead of checking", async () => {
+    fake.blocked = "sin acceso";
+    await cli(["check-discord"]);
+    assert.deepEqual([fake.steps, err.mock.calls, process.exitCode], [[], [["sin acceso"]], 1]);
+});
+
 const WORKER = () => join(state(), "dictation", "worker");
 const HF = () => join(WORKER(), ".venv", "bin", "hf");
 const MODEL = "mlx-community/whisper-large-v3-turbo";
@@ -228,13 +260,13 @@ test("install: any other option prints the usage and installs nothing", async ()
     assert.deepEqual(err.mock.calls, [["Uso: agent-chat-bridge install [--dictation]"]]);
 });
 
-test("uninstall: takes the check, the patch, the skill and the files away, keeps the settings, and says to delete the executable", async () => {
+test("uninstall: takes the patch, the check, the skill and the files away, in that order, keeps the settings, and says to delete the executable", async () => {
     asExecutable();
     await cli(["install"]);
     writeFileSync(join(state(), "settings.json"), "{}");
     fake.steps = [];
     await cli(["uninstall"]);
-    assert.deepEqual(fake.steps, ["repatch uninstall", "patch uninstall"]);
+    assert.deepEqual(fake.steps, ["patch uninstall", "repatch uninstall"], "a patch that can't be removed stops it with all in place");
     assert.deepEqual([skill(), join(state(), "mod"), join(state(), "skills")].filter(existsSync), []);
     assert.equal(existsSync(join(state(), "settings.json")), true);
     assert.deepEqual(out.mock.calls.at(-1), [`agent-chat-bridge desinstalado; tus ajustes siguen en ${state()}. Para terminar, borra ${process.execPath}.`]);

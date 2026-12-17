@@ -10,21 +10,21 @@
 // downloads the system's executable, installs it only with a valid signature by the release key, and reloads Discord
 // the same way. To a clone installed at a release tag, from its remote: on a yes it checks the new tag out and sets it
 // up. A development clone is never touched.
+// Where macOS keeps this program out of Discord's folder, its helper app does `run` and `apply` (scripts/hand-over.mjs).
 import { verify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import { executableName, INSTALLED, STATE, unpack, UV, VERSION } from "./bundle.mjs";
 import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
+import { agent as scheduledAgent, handOver, LOG } from "./hand-over.mjs";
 import { exec, output } from "./os/exec.mjs";
 import { system } from "./os/index.mjs";
 import { ANSWER_WAIT_MS, download, latestRelease } from "./release-feed.mjs";
 import { RELEASE_KEY } from "./release-key.mjs";
 import { setUpDictation } from "./setup-dictation.mjs";
 
-const LOG = system.logFile(STATE);
 /** The last Discord version seen patched: without the patch later, it was removed by hand (`pnpm uninject`) and stays so. */
 const SEEN = join(STATE, "repatch-seen-version");
 /** The last version asked about: it asks once per version, and after a no waits for Discord to be closed. */
@@ -76,9 +76,8 @@ const TEXT = {
         + (INSTALLED
             ? "Una versión nueva de agent-chat-bridge lo adaptará, y se te ofrecerá aquí."
             : `Mira ${LOG} y adapta mod/ (AGENTS.md, «When Discord updates»): cuando encaje, seguiré yo.`),
-    noAccess: "El sistema no deja que la comprobación programada lea la carpeta de Discord, así que no puede volver a poner "
-        + `el parche cuando Discord se actualice. Si te faltan los plugins, cierra Discord y ejecuta ${CLI} inject en tu `
-        + "terminal: si a ella también le falta el permiso, te dirá cómo dárselo.",
+    noAccess: "El sistema no deja leer la carpeta de Discord, así que no puedo volver a poner el parche cuando Discord se "
+        + `actualice. Ejecuta ${CLI} inject en tu terminal: te dirá qué permiso falta.`,
     notStarted: version => `Discord ${version} no ha llegado a arrancar, así que no le he puesto el parche. Ábrelo: cuando haya `
         + "arrancado y lo tengas cerrado, lo haré.",
     stillRunning: "Discord no se ha cerrado, así que no le he puesto el parche. Lo haré cuando lo tengas cerrado.",
@@ -114,7 +113,7 @@ const TEXT = {
 /** Runs pnpm the way this system runs it. */
 const pnpm = (/** @type {string[]} */ args) => exec(...system.pnpm(args));
 /** Runs a step that both have: the clone's pnpm script, or the executable's command of the same name. */
-const step = (/** @type {string} */ name) => INSTALLED ? exec(process.execPath, [name]) : pnpm([name]);
+const step = (/** @type {string[]} */ args, capture = false) => INSTALLED ? exec(process.execPath, args, capture) : exec(...system.pnpm(args), capture);
 
 /** Whether the user chose `yes`. «Ahora no», or a dialog that couldn't show, is a no, and the log says which. */
 function ask(question, yes) {
@@ -172,15 +171,11 @@ async function quit() {
 const isPatched = () => existsSync(original());
 
 /**
- * What the check and the scheduler need to know of this install: `command` runs this script's commands, as the
- * executable's `repatch` or as the clone's script on the Node of the PATH. The executable's `apply` runs the one on
- * disk, which after an update is the new one, with the files it carries.
+ * What the check and the scheduler need to know of this install, and how to patch where that takes no other app's
+ * rights. The executable's `apply` runs the one on disk, which after an update is the new one, with the files it carries.
  */
 const agent = () => ({
-    state: STATE,
-    command: INSTALLED ? [process.execPath, "repatch"] : ["node", "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", fileURLToPath(import.meta.url)],
-    path: process.env.PATH ?? "",
-    log: LOG,
+    ...scheduledAgent(),
     apply: INSTALLED ? () => void exec(process.execPath, ["repatch", "apply"]) : apply
 });
 
@@ -212,7 +207,7 @@ async function repatch(stillRunning) {
     const keepClosed = !discordRunning();
     if (patchBlocked()) {
         if (!await startUnpatched(stillRunning)) return;
-        if (!step("check-discord").ok) {
+        if (!step(["check-discord"]).ok) {
             const version = discordVersion();
             note(TOLD, `${version} check`); // told here, as the user waits for it, and not again by the next checks
             alert(TEXT.checkFailed(version));
@@ -246,7 +241,7 @@ function refresh() {
 function apply() {
     const keepClosed = existsSync(KEEP_CLOSED);
     rmSync(KEEP_CLOSED, { force: true });
-    const failed = !refresh() ? (INSTALLED ? "install --dictation" : "build") : !step("inject").ok ? "inject" : null;
+    const failed = !refresh() ? (INSTALLED ? "install --dictation" : "build") : !step(["inject"]).ok ? "inject" : null;
     // Before Discord opens, as its updater may then bring another version.
     const version = failed ? null : discordVersion();
     if (!keepClosed) system.open();
@@ -289,7 +284,7 @@ async function checkPatch() {
         tellOnce(version, "dirty", TEXT.dirty(version));
         return;
     }
-    if (!step("check-discord").ok) {
+    if (!step(["check-discord"]).ok) {
         tellOnce(version, "check", TEXT.checkFailed(version));
         return;
     }
@@ -411,7 +406,8 @@ async function run() {
 }
 
 function install() {
-    resources(); // the check watches an installed Discord: none fails here, saying so
+    // The check watches an installed Discord: none fails here, saying so. A folder that can't be read is there.
+    if (!accessBlocked()) resources();
     mkdirSync(STATE, { recursive: true });
     // The scheduler runs outside the program that installs it, so it must see what the install writes there.
     const hidden = system.redirected(STATE);
@@ -444,12 +440,23 @@ async function unattended(task) {
     }
 }
 
+/** What macOS's helper app does for the program that handed it a step (scripts/hand-over.mjs). */
+function helperStep(/** @type {string} */ name) {
+    if (name === "access") {
+        const blocked = accessBlocked();
+        return { ok: !blocked, stdout: "", stderr: blocked ?? "" };
+    }
+    // These write to the log as they go, for as long as the user takes to answer; the others answer whoever waits.
+    return name === "run" || name === "apply" ? step(["repatch", name]) : step([name], true);
+}
+
 /** The command line: install, uninstall, run or apply. Exported for its test. */
 export async function main(command = process.argv[2]) {
     if (command === "install") return install();
     if (command === "uninstall") return uninstall();
-    if (command === "run") return unattended(run);
-    if (command === "apply") return unattended(apply);
+    if (command === "apply" && system.serveStep(helperStep)) return;
+    if (command === "run") return unattended(() => handOver("run") ?? run());
+    if (command === "apply") return unattended(() => handOver("apply") ?? apply());
     console.error(TEXT.usage);
     process.exitCode = 2;
 }

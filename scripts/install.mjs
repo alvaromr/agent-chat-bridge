@@ -42,6 +42,8 @@ function fromExecutable() {
 
 const inject = async (/** @type {string} */ command) => (await import("./inject.mjs")).patch(command);
 const repatch = async (/** @type {string | undefined} */ command) => (await import("./repatch.mjs")).main(command);
+/** Whether macOS's helper app did the step well, or null where this process has to do it. */
+const handOver = async (/** @type {"access" | "check-discord" | "uninstall"} */ step) => (await import("./hand-over.mjs")).handOver(step);
 
 /**
  * Dictation's engine, with the uv the executable carries, and its model. Where the worker can't run, it installs
@@ -89,10 +91,13 @@ async function claudeReady() {
 }
 
 /**
- * Whether Discord's folder can be read; if not, the user reads why before anything changes: an install would stop
- * halfway, and an uninstall would leave Discord patched without the patch's files, and so unable to start.
+ * Whether Discord's folder can be read, by macOS's helper app where this process can't; if not, the user reads why
+ * before anything else: an install would stop halfway, an uninstall would leave Discord patched without the patch's
+ * files, and so unable to start, and a check would end in a stack trace.
  */
 async function discordReadable() {
+    const handed = await handOver("access");
+    if (handed !== null) return handed;
     const blocked = (await import("./discord-app.mjs")).accessBlocked();
     if (!blocked) return true;
     console.error(blocked);
@@ -122,11 +127,14 @@ async function install(/** @type {string[]} */ options) {
     console.log(TEXT.installed);
 }
 
-/** The scheduled check, the patch, the skill and the files go; the settings stay, and so does the executable. */
+/**
+ * The patch, the scheduled check, the skill and the files go; the settings stay, and so does the executable. The patch
+ * goes first: one that can't be removed ends it there, with macOS's helper app and its permissions still in place.
+ */
 async function uninstall() {
-    if (!fromExecutable() || !await discordReadable()) return;
-    await repatch("uninstall");
+    if (!fromExecutable() || await handOver("uninstall") !== null || !await discordReadable()) return;
     if (existsSync((await import("./discord-app.mjs")).original())) await inject("uninstall");
+    await repatch("uninstall");
     rmSync(SKILL, { recursive: true, force: true });
     for (const dir of UNPACKED) rmSync(join(STATE, dir), { recursive: true, force: true });
     console.log(TEXT.uninstalled(process.execPath));
@@ -145,6 +153,7 @@ export const LOCAL_COMMANDS = {
     "check-discord": {
         summary: "comprueba que el parche encaja con el código del Discord que se abrió por última vez",
         run: async () => {
+            if (await handOver("check-discord") !== null || !await discordReadable()) return;
             await import("./check-discord/code.mjs");
             await import("./check-discord/css.mjs");
         }

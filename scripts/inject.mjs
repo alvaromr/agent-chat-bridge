@@ -7,6 +7,7 @@ import { dirname } from "path";
 import { asar } from "./asar.mjs";
 import { INSTALLED, modMain } from "./bundle.mjs";
 import { accessBlocked, asar as asarPath, discordRunning, original, patchBlocked, resources } from "./discord-app.mjs";
+import { handOver } from "./hand-over.mjs";
 import { system } from "./os/index.mjs";
 
 // A loader is a few hundred bytes; Discord's own app.asar is megabytes.
@@ -20,7 +21,7 @@ const TEXT = {
     strangeAsar: "Hay _app.asar y un app.asar que no es un cargador; revisa la carpeta resources de Discord a mano.",
     notLoader: "app.asar no es un cargador; revisa la carpeta resources de Discord a mano.",
     notPatched: "Discord no está parcheado.",
-    noPermission: dir => `Sin permiso para escribir en ${dir}. En macOS, da a tu terminal el permiso Gestión de las apps.`,
+    noPermission: dir => `Sin permiso para escribir en ${dir}. ${system.writeHint()}`.trimEnd(),
     patched: main => `Discord parcheado con ${main}`,
     restored: "Discord restaurado"
 };
@@ -60,6 +61,9 @@ function uninstall(app, kept) {
 /** Patches Discord (`install`) or restores it (`uninstall`); any other command prints the usage. */
 export function patch(command) {
     if (command !== "install" && command !== "uninstall") fail(TEXT.usage);
+    const handed = handOver(command === "install" ? "inject" : "uninject");
+    if (handed) return;
+    if (handed === false) process.exit(1); // the helper app has said why
     // Before the check of a running Discord: seeing it run from the app to patch is what lets the next try patch it.
     const blocked = accessBlocked() ?? (command === "install" ? patchBlocked() : null);
     if (blocked) fail(blocked);

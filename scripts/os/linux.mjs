@@ -25,6 +25,11 @@ export const logFile = (/** @type {string} */ state) => join(state, "repatch.log
 export const permissionHint = "";
 /** Only macOS keeps other programs out of Discord's folder (darwin.mjs). */
 export const accessBlocked = () => null;
+/** So no step is handed over to another app, nor served here. */
+export const handOver = () => null;
+export const serveStep = () => false;
+/** Nor does any permission keep the user's programs from changing Discord. */
+export const writeHint = () => "";
 /** Only macOS rejects an app patched before its first start (darwin.mjs): here Discord can be patched at once. */
 export const patchBlocked = () => null;
 /** Asked only while the patch is blocked, which it never is here. */

@@ -19,6 +19,7 @@ export default {
         "scripts/bundle.mjs",
         "scripts/changelog.mjs",
         "scripts/discord-app.mjs",
+        "scripts/hand-over.mjs",
         "scripts/install.mjs",
         "scripts/mutation-scope.mjs",
         "scripts/release-feed.mjs",

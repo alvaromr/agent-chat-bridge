@@ -9,7 +9,7 @@ What differs between macOS, Windows and Linux lives in one place per side, and e
 - `mod/src/platform.mts`: the app's folder and the CLI's socket (a named pipe on Windows), for `mod/` and the scripts.
 - `plugins/shared/run.ts` (`claudeProcess`): where `claude` is and the environment it runs with.
 - `scripts/os/`: one module per system with the same exports (where Discord is, running, whether the system lets its
-  folder be read, whether it can be patched yet, whether Discord would see what is written, which on Windows a packaged app's container hides, how Claude Code
+  folder be read and which app does what touches it if not, whether it can be patched yet, whether Discord would see what is written, which on Windows a packaged app's container hides, how Claude Code
   installs, quit and open it, dialogs and notices, how pnpm and the patch run, and the scheduler of `pnpm repatch`),
   chosen by `scripts/os/index.mjs`; `posix.mjs` holds what macOS and Linux share, and `app-folders.mjs` what all three do
   (Discord installs itself into the user's folder, one `app-<version>` per update, and starts the newest). On macOS,
@@ -60,7 +60,8 @@ No new code reaches Discord without a review first (see «Review»). When in dou
 - `scripts/inject.mjs`: the patcher. Renames `app.asar` to `_app.asar` and writes a loader `app.asar`, built by
   `scripts/asar.mjs`. `scripts/discord-app.mjs` holds the patch's paths and Discord's version (its
   `build_info.json`), on every system, which it shares with `scripts/repatch.mjs`, the re-patch after an
-  update («When Discord updates»), and `pnpm check-discord`.
+  update («When Discord updates»), and `pnpm check-discord`. `scripts/hand-over.mjs` has macOS's helper app do what
+  touches Discord's folder where this program can't («When Discord updates»).
 - `scripts/bundle.mjs`: whether this runs from a clone or as the release's single executable (a Node single
   executable application), and where the files are: the clone's, or the ones the executable carries, unpacked into
   the app's folder as laid out in the repo. `scripts/install.mjs` holds the CLI's own commands: `install` and
@@ -84,7 +85,7 @@ No new code reaches Discord without a review first (see «Review»). When in dou
   real stores answer the CLI in the shape faked (`pnpm live`), publishing nothing, asking nothing of the API and
   showing no content; `smoke-os.mjs` runs the system's side for real (`pnpm smoke-os`); the last runs the real
   dictation worker.
-- `scripts/check-discord/`: `pnpm check-discord`, on `node --test` too, which the scheduled re-patch runs before it
+- `scripts/check-discord/`: `pnpm check-discord`, the CLI's command, on `node:test` too, which the scheduled re-patch runs before it
   patches. `code.mjs` finds the patches and the pieces of `mod/` in the Discord code of its HTTP cache (`cache.mjs`),
   without running it or reading the API responses the cache also holds, and `css.mjs` measures there the contrast of
   what `mod/` colours in every Discord theme. They read `mod/`'s and the plugins' sources where `scripts/bundle.mjs`
@@ -128,7 +129,8 @@ Defined in `package.json`.
 - `pnpm smoke-dictation`: the real dictation worker on a phrase that `say` speaks; Discord need not be open. Run it
   after a change to `dictation/src/worker.ts`, `dictation/worker/` or its packages.
 - `pnpm smoke-os`: the system's side for real, without Discord: the CLI against a socket of its own (a named pipe on
-  Windows), the check of a running Discord and, on CI's Windows machine only, a notice, the scheduled task and its
+  Windows), the check of a running Discord, on macOS the helper app doing a step for a program denied the folder (a
+  stand-in folder and step) and, on CI's Windows machine only, a notice, the scheduled task and its
   PowerShell script, and the sign-in Run value that replaces the task where Windows blocks it, with its script. CI runs it on Windows and Linux; run it after a change to `scripts/os/` or `mod/src/platform.mts`.
 - `pnpm check-discord`: patches, pieces and the contrast of what `mod/` colours, in every theme, against the last
   Discord version the app loaded; Discord need not be open. Run it after a change to `mod/`'s or the plugins' colours.
@@ -239,10 +241,15 @@ updater sets one up right after a start, the user's yes quits it, starts the new
 and then patches it (`startUnpatched` in `scripts/repatch.mjs`); if it doesn't fit, Discord stays open in it,
 unpatched. While Discord is closed, or still runs patched, the check waits: the new version starts when the user next
 opens Discord. How to recover a rejected app: `docs/debugging.md`, «Discord's executable».
-macOS 27 keeps other apps out of Discord's folder until the user allows each one in Files & Folders (`accessBlocked` in
-`scripts/os/darwin.mjs`). Without access nothing is patched, restored, installed or uninstalled; the check says so once
-and still offers releases, which the user then finishes by hand. The terminal, the LaunchAgent and the helper each need
-their own access. Whether a patched Discord works there isn't tested yet.
+macOS 27 keeps other apps out of Discord's folder, without asking, until the user allows each one in Files & Folders,
+where only an app with a bundle ID can be allowed. The terminal's commands and the LaunchAgent have none, so once one is
+denied the folder (`accessBlocked` in `scripts/os/darwin.mjs`), the helper does what touches it: `inject`, `uninject`,
+`check-discord`, `uninstall`, `run` and `apply` start it for that step and wait for its answer (`handOver` there), and
+everything the step starts has the helper's permissions (`docs/decisions/helper-holds-the-permissions.md`). New code that
+reads or writes Discord's folder goes through `handOver` too. Without the helper's access nothing is patched, restored,
+installed or uninstalled; the check says so once and still offers releases, which the user then finishes by hand.
+Elsewhere, macOS 26 included, each program does its own work. Whether a patched Discord works on macOS 27, and the helper
+gets its access there, isn't tested yet.
 `pnpm live` stays manual.
 If a patch or piece is no longer found (`pnpm check-discord`, or the settings modal with Discord open), find what
 changed in Discord's code (`docs/debugging.md`, method 3) and adapt `mod/`. `mod/` was first derived from Vencord

@@ -62,7 +62,9 @@ const fresh = () => ({
     sync: 0,
     processes: [],
     /** The error code of reading Discord's data folder, as macOS 27 answers an app the user hasn't allowed. */
-    unreadable: ""
+    unreadable: "",
+    /** What the helper app answers to the step it is started for, or null when it ends without an answer. */
+    helper: null
 });
 
 vi.mock("node:os", async original => ({ ...(/** @type {any} */ (await original())), homedir: () => machine.home, userInfo: () => ({ uid: 501 }) }));
@@ -167,6 +169,7 @@ vi.mock("node:child_process", async () => {
                 machine.running = true;
                 machine.onOpen();
             }
+            if (args[0] === "-W" && machine.helper) fs.writeFileSync(args[6].split("=")[1], JSON.stringify(machine.helper));
             if (command === "osacompile") compile(args[1], args[3]);
             if (command === "osadecompile") return answer(true, `${fs.readFileSync(args[0], "utf8")}\n`);
             return answer(true);
@@ -183,6 +186,7 @@ beforeEach(() => {
     vi.resetModules();
 });
 afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(machine.home, { recursive: true, force: true });
     process.exitCode = undefined;
 });
@@ -324,10 +328,18 @@ test("inject: under the launcher, it refuses to patch a version that hasn't run 
     assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "not refused: it got to the restore");
 });
 
-const NO_ACCESS = () => `macOS no me deja leer la carpeta de Discord (${DISCORD()}). Desde macOS 27, protege los datos de Discord frente a `
-    + "otras aplicaciones, y tú puedes permitirlo: abre Ajustes → Privacidad y seguridad → Archivos y carpetas, busca la app desde la que "
-    + "ejecutas esto (tu terminal), activa en ella Discord, ciérrala del todo (Cmd+Q), ábrela y repite el comando. No se ha cambiado nada "
-    + "en Discord.";
+const NO_ACCESS = () => `macOS protege la carpeta de Discord (${DISCORD()}) y no deja que la lea «${NAME}», la app que lo hace por `
+    + "agent-chat-bridge. Ve a Ajustes → Privacidad y seguridad → Archivos y carpetas, activa Discord en esa app (quizá tras pulsar su "
+    + "botón ⓘ; si la app no está en la lista, añádela con +) y repite. No se ha cambiado nada en Discord.";
+const NEEDS_HELPER = () => state("needs-helper");
+const ANSWER = () => state(`helper-answer-${process.pid}.json`);
+/** How the helper app is started for a step: an instance of its own, in the background, waited for. */
+const handOver = step => `open -W -n -g --env AGENT_CHAT_BRIDGE_STEP=${step} --env AGENT_CHAT_BRIDGE_ANSWER=${ANSWER()} ${HELPER()}`;
+/** Makes this process one the helper app started for a step. */
+const insideHelper = () => void vi.stubEnv("AGENT_CHAT_BRIDGE_ANSWER", ANSWER());
+const throwingExit = () => void vi.spyOn(process, "exit").mockImplementation(code => {
+    throw new Error(`exit ${code}`);
+});
 
 test("discord-app: a Discord folder macOS won't let this program read is told apart from a missing one, and from any other failure", async () => {
     const app = await import("../scripts/discord-app.mjs");
@@ -336,19 +348,87 @@ test("discord-app: a Discord folder macOS won't let this program read is told ap
     assert.equal(app.accessBlocked(), null, "readable");
     for (const code of ["EPERM", "EACCES"]) {
         machine.unreadable = code;
+        rmSync(NEEDS_HELPER(), { force: true });
         assert.equal(app.accessBlocked(), NO_ACCESS(), code);
         assert.throws(app.resources, { message: NO_ACCESS() });
     }
     machine.unreadable = "EIO";
+    rmSync(NEEDS_HELPER());
     assert.throws(app.accessBlocked, { code: "EIO" });
 });
 
-test("inject: with Discord's folder blocked it neither patches nor restores, and says how to allow it", async () => {
+test("discord-app: once denied, only the helper app tries the folder again, as macOS tells the user of every denial", async () => {
     launcher("0.0.424");
     machine.unreadable = "EPERM";
-    vi.spyOn(process, "exit").mockImplementation(code => {
-        throw new Error(`exit ${code}`);
-    });
+    const app = await import("../scripts/discord-app.mjs");
+    app.accessBlocked();
+    machine.unreadable = "EIO"; // what another read would throw
+    assert.equal(app.accessBlocked(), NO_ACCESS());
+    insideHelper();
+    machine.unreadable = "";
+    assert.equal(app.accessBlocked(), null);
+    rmSync(NEEDS_HELPER());
+    machine.unreadable = "EPERM";
+    assert.equal(app.accessBlocked(), NO_ACCESS());
+    assert.equal(existsSync(NEEDS_HELPER()), false, "what the helper is denied says nothing of other programs");
+});
+
+test("inject: with Discord's folder blocked, the helper app patches and restores, and this process repeats what it said", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { unreadable: "EPERM", helper: { ok: true, stdout: "Discord parcheado\n", stderr: "" } });
+    throwingExit();
+    const { patch } = await import("../scripts/inject.mjs");
+    patch("install");
+    assert.deepEqual(machine.runs, [...BUILD_HELPER(), handOver("inject")]);
+    assert.match(readFileSync(APPLY(), "utf8"), / 'apply' >> /);
+    assert.deepEqual([logged.mock.calls, errors.mock.calls, process.exitCode], [[["Discord parcheado"]], [], undefined]);
+    assert.equal(existsSync(ANSWER()), false, "an answer is read once");
+    Object.assign(machine, { runs: [], helper: { ok: false, stdout: "", stderr: "Cierra Discord antes.\n" } });
+    assert.throws(() => patch("uninstall"), { message: "exit 1" });
+    assert.equal(machine.runs.at(-1), handOver("uninject"));
+    assert.deepEqual([logged.mock.calls.length, errors.mock.calls], [1, [["Cierra Discord antes."]]]);
+});
+
+test("os: without App Management, the app told to the user is the one that tried: the helper in its steps, else the terminal", async () => {
+    const { writeHint } = await import("../scripts/os/darwin.mjs");
+    const hint = app => `Da a ${app} el permiso Gestión de las apps (Ajustes → Privacidad y seguridad) y repite.`;
+    assert.equal(writeHint(), hint("tu terminal"));
+    insideHelper();
+    assert.equal(writeHint(), hint(`«${NAME}»`));
+});
+
+test("hand over: when the helper app can't read the folder, install's question shows the app and the setting, and asks for both permissions", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { unreadable: "EPERM", helper: { ok: false, stdout: "", stderr: NO_ACCESS() } });
+    const { handOver: hand } = await import("../scripts/hand-over.mjs");
+    assert.equal(hand("access"), false);
+    assert.deepEqual(machine.runs.slice(-3), [handOver("access"), `open -R ${HELPER()}`,
+        "open x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"]);
+    assert.deepEqual(errors.mock.calls, [[`${NO_ACCESS()}\nTe he abierto ese ajuste. Antes de repetir, arrastra también «${NAME}», que te he `
+        + "mostrado en el Finder, a Gestión de las apps, en la misma pantalla de Privacidad y seguridad, y actívala: sin ese permiso, macOS no "
+        + "la deja parchear Discord."]]);
+    assert.equal(process.exitCode, 1);
+    Object.assign(machine, { runs: [], helper: { ok: true, stdout: "", stderr: "" } });
+    assert.equal(hand("access"), true);
+    assert.equal(machine.runs.at(-1), handOver("access"), "allowed, there is nothing to show");
+    assert.deepEqual([logged.mock.calls.length, errors.mock.calls.length], [0, 1], "nor to say");
+});
+
+test("hand over: where the folder can be read, and inside the helper app, each process does its own work", async () => {
+    launcher("0.0.424");
+    const { handOver: hand } = await import("../scripts/hand-over.mjs");
+    assert.equal(hand("inject"), null);
+    machine.unreadable = "EPERM";
+    insideHelper();
+    assert.equal(hand("inject"), null);
+    assert.deepEqual(machine.runs, []);
+});
+
+test("inject: a folder the helper app can't read either is neither patched nor restored, and it says how to allow it", async () => {
+    launcher("0.0.424");
+    machine.unreadable = "EPERM";
+    insideHelper();
+    throwingExit();
     const { patch } = await import("../scripts/inject.mjs");
     for (const command of ["install", "uninstall"]) {
         assert.throws(() => patch(command), { message: "exit 1" });
@@ -357,13 +437,90 @@ test("inject: with Discord's folder blocked it neither patches nor restores, and
     assert.deepEqual(machine.runs, []);
 });
 
-const CHECK_BLOCKED = failure("El sistema no deja que la comprobación programada lea la carpeta de Discord, así que no puede volver a poner el parche "
-    + "cuando Discord se actualice. Si te faltan los plugins, cierra Discord y ejecuta pnpm inject en tu terminal: si a ella también le falta el "
-    + "permiso, te dirá cómo dárselo.");
+const CHECK_BLOCKED = failure("El sistema no deja leer la carpeta de Discord, así que no puedo volver a poner el parche cuando Discord se actualice. "
+    + "Ejecuta pnpm inject en tu terminal: te dirá qué permiso falta.");
 
-test("repatch: with Discord's folder blocked, the check says it once, and goes on by itself once it can read it", async () => {
+test("repatch: with Discord's folder blocked, the scheduled check, and an apply by hand, run in the helper app", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { unreadable: "EPERM", helper: { ok: true, stdout: null, stderr: null } });
+    for (const command of ["run", "apply"]) {
+        vi.resetModules();
+        await main(command);
+        assert.equal(machine.runs.at(-1), handOver(command));
+    }
+    assert.deepEqual([logged.mock.calls, errors.mock.calls, process.exitCode], [[], [], undefined]);
+    machine.helper = { ok: false, stdout: null, stderr: null };
+    vi.resetModules();
+    await main("run");
+    assert.equal(process.exitCode, 1);
+    assert.equal(machine.runs.at(-1), handOver("run"), "it failed there, and told the user there");
+});
+
+test("repatch: a helper app that ends without an answer fails the check, and a dialog says so", async () => {
     launcher("0.0.424");
     machine.unreadable = "EPERM";
+    mkdirSync(dirname(ANSWER()), { recursive: true });
+    writeFileSync(ANSWER(), JSON.stringify({ ok: true }));
+    await assert.rejects(main("run"), { message: `«${NAME}» no ha podido terminar. Mira ${LOG()}.` }, "an older answer isn't this step's");
+    assert.deepEqual(machine.runs.at(-1), failure(`La comprobación del parche de Discord ha fallado. Mira ${LOG()}.`));
+});
+
+/** Runs apply as the helper app started for a step does, and returns the answer it leaves. */
+async function serve(step) {
+    mkdirSync(dirname(ANSWER()), { recursive: true });
+    vi.stubEnv("AGENT_CHAT_BRIDGE_STEP", step);
+    insideHelper();
+    machine.runs = [];
+    vi.resetModules();
+    await main("apply");
+    assert.equal(process.env.AGENT_CHAT_BRIDGE_STEP, undefined, "so that an apply the step runs patches");
+    return JSON.parse(readFileSync(ANSWER(), "utf8"));
+}
+
+test("repatch: the helper app runs the step it is started for, and leaves its answer", async () => {
+    launcher("0.0.424");
+    machine.check = false;
+    /** @type {[string, boolean][]} */
+    const steps = [["inject", true], ["check-discord", false]];
+    for (const [step, ok] of steps) {
+        assert.deepEqual(await serve(step), { ok, stdout: "", stderr: "" }, "what it says is for whoever handed it over");
+        assert.deepEqual(machine.runs, [`pnpm ${step}`]);
+    }
+    for (const step of ["run", "apply"]) {
+        assert.equal((await serve(step)).stdout, null, "what the check says goes to the log as it runs");
+        assert.deepEqual(machine.runs, [`pnpm repatch ${step}`]);
+    }
+    assert.deepEqual(await serve("access"), { ok: true, stdout: "", stderr: "" });
+    machine.unreadable = "EPERM";
+    assert.deepEqual(await serve("access"), { ok: false, stdout: "", stderr: NO_ACCESS() });
+    assert.deepEqual(machine.runs, []);
+});
+
+test("repatch: inside the helper app, the check patches Discord itself, without starting the app again", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { running: false, processes: started("0.0.424") });
+    insideHelper();
+    await main("run");
+    assert.deepEqual(actions().slice(2), ["pnpm build", "pnpm inject", DONE.replace("0.0.422", "0.0.424"), DESCRIBE]);
+});
+
+test("repatch: with Discord's folder blocked, install keeps the helper app it already has, and uninstall forgets the block", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { unreadable: "EPERM", helper: { ok: true, stdout: "", stderr: "" } });
+    (await import("../scripts/hand-over.mjs")).handOver("access");
+    machine.runs = [];
+    vi.resetModules();
+    assert.equal(await main("install"), true);
+    assert.equal(machine.runs.some(run => run.startsWith("osacompile")), false, "a new build would lose its permissions");
+    assert.equal(logged.mock.calls.length, 1, "nor does it ask for them again");
+    await main("uninstall");
+    assert.deepEqual([HELPER(), NEEDS_HELPER()].filter(existsSync), []);
+});
+
+test("repatch: with Discord's folder blocked for the helper app too, the check says it once, and goes on by itself once it can read it", async () => {
+    launcher("0.0.424");
+    machine.unreadable = "EPERM";
+    insideHelper();
     await main("run");
     assert.deepEqual(machine.runs, [CHECK_BLOCKED, DESCRIBE]);
     assert.deepEqual(logged.mock.calls, [["Discord's folder can't be read: the system denies it"]]);
@@ -374,7 +531,7 @@ test("repatch: with Discord's folder blocked, the check says it once, and goes o
     Object.assign(machine, { unreadable: "", processes: started("0.0.424"), runs: [] });
     vi.resetModules();
     await main("run");
-    assert.ok(machine.runs.includes(`open ${HELPER()}`));
+    assert.ok(machine.runs.includes("pnpm inject"));
     Object.assign(machine, { unreadable: "EPERM", runs: [] });
     vi.resetModules();
     await main("run");
@@ -384,6 +541,7 @@ test("repatch: with Discord's folder blocked, the check says it once, and goes o
 test("repatch: with Discord closed and its folder blocked for the helper, the failed patch is told once and Discord stays closed", async () => {
     launcher("0.0.424");
     Object.assign(machine, { unreadable: "EPERM", inject: false, running: false });
+    insideHelper();
     for (const told of [1, 0]) {
         mkdirSync(dirname(KEEP_CLOSED()), { recursive: true });
         writeFileSync(KEEP_CLOSED(), "");
@@ -777,6 +935,7 @@ test("update: a Discord that doesn't quit keeps the old patch, and a dialog says
 test("update: with Discord's folder blocked, a clone's new release is installed and the user told to patch Discord with it", async () => {
     launcher("0.0.424");
     Object.assign(machine, { unreadable: "EPERM", at: "v0.2.0", remote: ["v0.3.0"] });
+    insideHelper();
     await main("run");
     assert.equal(machine.at, "v0.3.0");
     assert.match(machine.runs.at(-1), /falta ponerla en Discord: ciérralo y ejecuta pnpm inject en tu terminal\./);
@@ -895,6 +1054,7 @@ const BUILD_HELPER = () => {
         `plutil -replace CFBundleExecutable -string ${NAME} ${info}`,
         `plutil -replace CFBundleName -string ${NAME} ${info}`,
         `plutil -replace CFBundleIdentifier -string local.agent-chat-bridge.repatch.helper ${info}`,
+        `plutil -replace LSUIElement -bool true ${info}`,
         `codesign --force --sign - ${HELPER()}`
     ];
 };
@@ -929,7 +1089,7 @@ test("repatch: a new install keeps a helper with the same AppleScript, so it kee
     Object.assign(machine, { runs: [], loaded: false });
     vi.resetModules();
     await main("install");
-    assert.deepEqual(machine.runs.slice(2, 7), BUILD_HELPER());
+    assert.deepEqual(machine.runs.slice(2, 8), BUILD_HELPER());
 });
 
 test("repatch: the helper's and the LaunchAgent's scripts run apply and run from the repo, with the install's PATH, into the log", async () => {
@@ -954,7 +1114,7 @@ test("repatch: the helper's and the LaunchAgent's scripts run apply and run from
 
 test("repatch: install writes the LaunchAgent that runs the check at login, when Discord changes and hourly", async () => {
     await main("install");
-    assert.deepEqual(machine.piped, ["launchctl", "osacompile", "plutil", "plutil", "plutil", "codesign"]);
+    assert.deepEqual(machine.piped, ["launchctl", "osacompile", "plutil", "plutil", "plutil", "plutil", "codesign"]);
     assert.equal(readFileSync(PLIST(), "utf8"), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -1030,7 +1190,7 @@ test("repatch: uninstall unloads a loaded agent and removes it, the helper and i
         assert.deepEqual([PLIST(), HELPER(), APPLY(), RUN()].filter(existsSync), []);
     }
     assert.deepEqual(logged.mock.calls.slice(-2), [
-        ["Desinstalado: Discord ya no se vuelve a parchear tras actualizarse."], [`Quita «${NAME}» de Gestión de las apps.`]]);
+        ["Desinstalado: Discord ya no se vuelve a parchear tras actualizarse."], [`Quita «${NAME}» de Gestión de las apps y, si está, de Archivos y carpetas.`]]);
 });
 
 test("repatch: uninstall needs no Discord installed", async () => {
@@ -1219,6 +1379,7 @@ test("update, executable: with Discord's folder blocked, a release is still offe
     const exe = asExecutable();
     launcher("0.0.424");
     machine.unreadable = "EPERM";
+    insideHelper();
     await import("../scripts/release-key.mjs");
     await publish("v99.0.0");
     await main("run");

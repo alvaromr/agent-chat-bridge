@@ -153,9 +153,11 @@ test("posix: macOS and Linux keep what is written where it is written, and insta
     assert.match((await win32()).claudeInstall, /^irm https:\/\/claude\.ai\/install\.ps1 \| iex, en una PowerShell de 64 bits: .*Sysnative/);
 });
 
-test("win32 and linux: Discord can be patched before it has run, without looking at what runs", async () => {
-    for (const system of [await win32(), await linux()])
+test("win32 and linux: Discord can be patched before it has run, by this process, without looking at what runs", async () => {
+    for (const system of [await win32(), await linux()]) {
         assert.deepEqual([system.accessBlocked(), system.patchBlocked(), system.runningUnpatched()], [null, null, false]);
+        assert.deepEqual([system.handOver(), system.serveStep(), system.writeHint()], [null, false, ""]);
+    }
     assert.deepEqual(machine.runs, []);
 });
 

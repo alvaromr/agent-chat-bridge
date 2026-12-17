@@ -1,12 +1,12 @@
 // The system's side for real, on the machine it runs on, without Discord: the CLI reaching a socket where
 // mod/src/platform.mts puts it (a named pipe on Windows), the check of a running Discord through the system's own
-// command, and on Windows the notice that goes by itself, the scheduled task and the PowerShell script it runs, and the
-// sign-in Run value with its script, the fallback where scheduled tasks are blocked. Run with `pnpm smoke-os`, and by CI on
-// Windows and Linux (.github/workflows/ci.yml), the systems no one runs it on by hand
-// (docs/decisions/linux-untested.md). It serves no Discord data: the socket answers an empty list.
+// command, on macOS the helper app that does the steps of a program kept out of Discord's folder, and on Windows the
+// notice that goes by itself, the scheduled task and the PowerShell script it runs, and the sign-in Run value with its
+// script, the fallback where scheduled tasks are blocked. Run with `pnpm smoke-os`, and by CI on Windows and Linux
+// (.github/workflows/ci.yml), the systems no one runs it on by hand (docs/decisions/linux-untested.md). It serves no Discord data: the socket answers an empty list.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
@@ -56,6 +56,27 @@ test("smoke: the system's check of a running Discord answers", () => {
 
 test("smoke: on CI's machine no Discord is found where the system's module looks", { skip: !CI }, () => {
     assert.equal(system.resources(), null);
+});
+
+test("smoke: on macOS, a program kept out of Discord's folder gets the helper app's answer to a step", { skip: process.platform !== "darwin" }, () => {
+    const home = mkdtempSync(join(tmpdir(), "smoke-os-"));
+    const state = join(home, "Library", "Application Support", APP_NAME);
+    const discord = join(home, "Library", "Application Support", "discord");
+    const darwin = JSON.stringify(new URL("../scripts/os/darwin.mjs", import.meta.url));
+    const script = code => ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--input-type=module", "-e", code];
+    // The helper's script is this one, not the re-patch: it only answers with the step, and never looks at Discord.
+    const command = [process.execPath, ...script(`import { serveStep } from ${darwin}; serveStep(step => ({ ok: true, stdout: step, stderr: "" }));`)];
+    const agent = { state, command, path: process.env.PATH ?? "", log: join(home, "it's.log") };
+    mkdirSync(discord, { recursive: true });
+    chmodSync(discord, 0); // denied, as macOS 27 does
+    try {
+        const asked = spawnSync(process.execPath, script(`import { handOver } from ${darwin}; console.log(JSON.stringify(handOver(${JSON.stringify(agent)}, "inject")));`),
+            { env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 60_000 });
+        assert.deepEqual(JSON.parse(asked.stdout), { ok: true, stdout: "inject", stderr: "" }, asked.stderr);
+    } finally {
+        chmodSync(discord, 0o700);
+        rmSync(home, { recursive: true, force: true });
+    }
 });
 
 test("smoke: on Windows the notice's PowerShell runs", { skip: !CI || process.platform !== "win32" }, () => {

@@ -1,6 +1,7 @@
 // macOS (tested): Discord in /Applications or, since Discord 0.0.424, in the app-<version> folder that the launcher it
 // leaves in /Applications starts, patched only once it has run (`patchBlocked`); AppleScript dialogs, a LaunchAgent,
-// and a helper app that patches Discord.
+// and a helper app that patches Discord and, where macOS keeps this program out of Discord's folder, does all that
+// touches it (`handOver`).
 // macOS lets only an app with its App Management permission change another app, and grants it to one exact build: so
 // the helper stays the same build, and what it runs lives in a script beside it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,11 @@ import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWo
 
 export { claudeInstall, redirected, running, schedulerHint };
 
+/**
+ * What the helper's and the LaunchAgent's scripts run, and where (scripts/hand-over.mjs).
+ * @typedef {{ state: string, command: string[], path: string, log: string }} Agent
+ */
+
 /** The whole app before Discord 0.0.424; since then, a launcher without app.asar. */
 const RESOURCES = "/Applications/Discord.app/Contents/Resources";
 /**
@@ -26,9 +32,19 @@ const INSTALL_STATE = join(DISCORD, "install-state");
 const APP_STATE = join(INSTALL_STATE, "app.toml");
 /** The resources of the last app-<version> folder Discord was seen running from unpatched (`patchBlocked`). */
 const RAN_UNPATCHED = join(STATE, "ran-unpatched");
+/**
+ * Left once macOS has denied Discord's folder to a program other than the helper: from then on only the helper tries
+ * it, since macOS 27 tells the user of every denial, and the check runs hourly.
+ */
+const NEEDS_HELPER = join(STATE, "needs-helper");
+/** The variables the helper is started with: the step it does and the file it leaves the answer in. */
+const STEP = "AGENT_CHAT_BRIDGE_STEP";
+const ANSWER = "AGENT_CHAT_BRIDGE_ANSWER";
+/** Whether this process is the helper's, or runs under it, and so has its permissions. */
+const inHelper = () => Boolean(process.env[ANSWER]);
 const LABEL = `local.${APP_NAME}.repatch`;
 const PLIST = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
-/** The helper's name says what it does, as the user sees it in macOS's App Management list. */
+/** The helper's name says what it does, as the user sees it in macOS's permission lists. */
 const HELPER_NAME = `Reparchear Discord (${APP_NAME})`;
 /**
  * How often launchd runs the check besides login and Discord's changes: hourly, as on the other systems, for new
@@ -40,13 +56,18 @@ const CHECK_INTERVAL_S = 3_600;
 const TEXT = {
     grant: `Falta un paso: arrastra «${HELPER_NAME}», que te he mostrado en el Finder, a Ajustes → Privacidad y `
         + "seguridad → Gestión de las apps, que te he abierto, y actívala. Sin ese permiso, macOS no la deja parchear Discord.",
-    revoke: `Quita «${HELPER_NAME}» de Gestión de las apps.`,
+    grantBoth: `Te he abierto ese ajuste. Antes de repetir, arrastra también «${HELPER_NAME}», que te he mostrado en el `
+        + "Finder, a Gestión de las apps, en la misma pantalla de Privacidad y seguridad, y actívala: sin ese permiso, "
+        + "macOS no la deja parchear Discord.",
+    revoke: `Quita «${HELPER_NAME}» de Gestión de las apps y, si está, de Archivos y carpetas.`,
+    write: app => `Da a ${app} el permiso Gestión de las apps (Ajustes → Privacidad y seguridad) y repite.`,
+    noAnswer: log => `«${HELPER_NAME}» no ha podido terminar. Mira ${log}.`,
     permission: `Si dice EPERM, activa «${HELPER_NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps; si dice `
         + "que macOS no deja leer la carpeta de Discord, activa Discord para ella en Archivos y carpetas.",
-    noAccess: `macOS no me deja leer la carpeta de Discord (${DISCORD}). Desde macOS 27, protege los datos de Discord frente `
-        + "a otras aplicaciones, y tú puedes permitirlo: abre Ajustes → Privacidad y seguridad → Archivos y carpetas, busca "
-        + "la app desde la que ejecutas esto (tu terminal), activa en ella Discord, ciérrala del todo (Cmd+Q), ábrela y "
-        + "repite el comando. No se ha cambiado nada en Discord.",
+    noAccess: `macOS protege la carpeta de Discord (${DISCORD}) y no deja que la lea «${HELPER_NAME}», la app que lo hace `
+        + `por ${APP_NAME}. Ve a Ajustes → Privacidad y seguridad → Archivos y carpetas, activa Discord en esa app (quizá `
+        + "tras pulsar su botón ⓘ; si la app no está en la lista, añádela con +) y repite. No se ha cambiado nada en "
+        + "Discord.",
     notRun: "Esta versión de Discord aún no ha arrancado sin parche, y si la parcheo ahora macOS la dará por dañada y no "
         + "la dejará abrir. Abre Discord (si ya está abierto, ciérralo y vuelve a abrirlo), espera a que cargue y "
         + "repite: te pedirá que lo cierres."
@@ -55,16 +76,23 @@ const TEXT = {
 /**
  * Why this program can't read Discord's folder, in the user's words, or null. Since macOS 27, XProtect's list of
  * protected apps, Discord among them, keeps other developers' programs out of their data until the user allows each in
- * Privacy & Security (macOS 27 release notes, «System Integrity Protection»). The permission belongs to the app that
- * runs this: a terminal's isn't the LaunchAgent's, nor the helper's.
+ * Privacy & Security (macOS 27 release notes, «System Integrity Protection»). The user can allow only a program with a
+ * bundle ID (the same notes' known issue 184660124), which neither the executable nor the LaunchAgent has: the helper
+ * does, and it is the one the user is told to allow.
  */
 export function accessBlocked() {
+    if (!inHelper() && existsSync(NEEDS_HELPER)) return TEXT.noAccess;
     try {
-        if (existsSync(DISCORD)) readdirSync(DISCORD);
+        readdirSync(DISCORD);
         return null;
     } catch (err) {
         const code = /** @type {NodeJS.ErrnoException} */ (err).code;
+        if (code === "ENOENT") return null;
         if (code !== "EPERM" && code !== "EACCES") throw err;
+        if (!inHelper()) {
+            mkdirSync(STATE, { recursive: true });
+            writeFileSync(NEEDS_HELPER, "");
+        }
         return TEXT.noAccess;
     }
 }
@@ -117,6 +145,8 @@ export const runningUnpatched = () => executables().some(path => {
 });
 export const logFile = () => join(homedir(), "Library", "Logs", `${APP_NAME}-repatch.log`);
 export const permissionHint = TEXT.permission;
+/** What to do when macOS doesn't let this process change Discord: the app that needs the permission is the one it runs in. */
+export const writeHint = () => TEXT.write(inHelper() ? `«${HELPER_NAME}»` : "tu terminal");
 /** @type {(args: string[]) => [string, string[]]} */
 export const pnpm = args => ["pnpm", args];
 
@@ -145,12 +175,58 @@ const helperPath = state => join(state, `${HELPER_NAME}.app`);
 const applyPath = state => join(state, "repatch-apply.sh");
 const runPath = state => join(state, "repatch-run.sh");
 
-/** The helper patches Discord: it runs `apply` with its permission, which the agent lacks. */
-export const runApply = (/** @type {{ state: string }} */ agent) => void exec("open", [helperPath(agent.state)]);
+/** The helper patches Discord: it runs `apply` with its permission, which the agent lacks and the helper's own check has. */
+export function runApply(/** @type {{ state: string, apply: () => void }} */ agent) {
+    if (inHelper()) agent.apply();
+    else exec("open", [helperPath(agent.state)]);
+}
+
+/**
+ * Has the helper do a step that touches Discord's folder, where macOS keeps this program out of it, and returns its
+ * answer; null where this process can do the step itself. macOS takes what the helper's script runs for the helper. It
+ * is started as an instance of its own, so a check that waits for the user doesn't hold it, and in the background, as
+ * the check is hourly. When the question whether it has access (`access`) gets a no, the user is shown the helper and
+ * the setting.
+ * @param {Agent} agent
+ * @param {string} step
+ * @returns {import("./exec.mjs").Result | null}
+ */
+export function handOver(agent, step) {
+    if (inHelper() || !accessBlocked()) return null;
+    prepareHelper(agent);
+    const file = join(agent.state, `helper-answer-${process.pid}.json`);
+    rmSync(file, { force: true });
+    exec("open", ["-W", "-n", "-g", "--env", `${STEP}=${step}`, "--env", `${ANSWER}=${file}`, helperPath(agent.state)]);
+    if (!existsSync(file)) throw new Error(TEXT.noAnswer(agent.log));
+    const answer = JSON.parse(readFileSync(file, "utf8"));
+    rmSync(file);
+    if (step !== "access" || answer.ok) return answer;
+    exec("open", ["-R", helperPath(agent.state)]);
+    exec("open", ["x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"]);
+    return { ...answer, stderr: `${answer.stderr}\n${TEXT.grantBoth}` };
+}
+
+/**
+ * In the helper, when it was started for a step: does it with `run` and leaves the answer; whether it was.
+ * @param {(step: string) => import("./exec.mjs").Result} run
+ */
+export function serveStep(run) {
+    const step = process.env[STEP], file = process.env[ANSWER];
+    if (!step || !file) return false;
+    delete process.env[STEP]; // an `apply` the step runs is the patch, not this step again
+    writeFileSync(file, JSON.stringify(run(step)));
+    return true;
+}
+
+/** Writes the script the helper runs, and the helper; returns whether it built one (`buildHelper`). */
+function prepareHelper(/** @type {Agent} */ agent) {
+    writeFileSync(applyPath(agent.state), shellScript(agent, "apply"));
+    return buildHelper(agent.state);
+}
 
 /**
  * Builds the helper app, unless the one there already runs the same AppleScript: a new build, even of the same
- * source, loses the permission macOS granted to the old one. Returns whether it built one.
+ * source, loses the permissions macOS granted to the old one. Returns whether it built one.
  */
 function buildHelper(state) {
     const helper = helperPath(state);
@@ -159,13 +235,15 @@ function buildHelper(state) {
     if (existsSync(compiled) && output("osadecompile", [compiled]) === source) return false;
     rmSync(helper, { recursive: true, force: true });
     output("osacompile", ["-o", helper, "-e", source]);
-    // Its executable and bundle name are what the App Management list shows.
+    // Its executable and bundle name are what macOS's permission lists show.
     const info = join(helper, "Contents", "Info.plist");
     renameSync(join(helper, "Contents", "MacOS", "applet"), join(helper, "Contents", "MacOS", HELPER_NAME));
     /** @type {[string, string][]} */
     const names = [["CFBundleExecutable", HELPER_NAME], ["CFBundleName", HELPER_NAME], ["CFBundleIdentifier", `${LABEL}.helper`]];
     for (const [key, value] of names)
         output("plutil", ["-replace", key, "-string", value, info]);
+    // No Dock icon: where the helper runs the check (`handOver`), it would show every hour.
+    output("plutil", ["-replace", "LSUIElement", "-bool", "true", info]);
     output("codesign", ["--force", "--sign", "-", helper]);
     return true;
 }
@@ -207,13 +285,12 @@ function unload() {
 
 /**
  * Writes the scripts, the helper and the LaunchAgent, and loads it; returns what the user still has to do.
- * @param {{ state: string, command: string[], path: string, log: string }} agent
+ * @param {Agent} agent
  */
 export function installAgent(agent) {
     unload();
-    writeFileSync(applyPath(agent.state), shellScript(agent, "apply"));
     writeFileSync(runPath(agent.state), shellScript(agent, "run"));
-    const built = buildHelper(agent.state);
+    const built = prepareHelper(agent);
     mkdirSync(dirname(PLIST), { recursive: true });
     writeFileSync(PLIST, launchAgent(agent.state, agent.log));
     if (!exec("launchctl", ["bootstrap", domain(), PLIST]).ok) throw new Error(`launchctl couldn't load ${PLIST}`);
@@ -226,6 +303,7 @@ export function installAgent(agent) {
 /** Unloads and removes the LaunchAgent, the helper and its scripts; returns what the user still has to do. */
 export function uninstallAgent(/** @type {{ state: string }} */ agent) {
     unload();
-    for (const file of [PLIST, helperPath(agent.state), applyPath(agent.state), runPath(agent.state)]) rmSync(file, { recursive: true, force: true });
+    for (const file of [PLIST, helperPath(agent.state), applyPath(agent.state), runPath(agent.state), NEEDS_HELPER])
+        rmSync(file, { recursive: true, force: true });
     return [TEXT.revoke];
 }

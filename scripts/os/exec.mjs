@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process";
 
 import { REPO } from "../bundle.mjs";
 
+/** How a command went. @typedef {ReturnType<typeof exec>} Result */
+
 /**
  * Runs a command; its output goes to the log, unless it is captured, and only then are stdout and stderr read. With a
  * `timeout`, a command still running after that many milliseconds is ended and fails, saying so in its stderr: what

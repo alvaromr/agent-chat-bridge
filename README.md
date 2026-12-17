@@ -45,11 +45,12 @@ Whisper model; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
   PowerShell on Windows. That PowerShell has to be 64-bit: if the installer says that Claude Code doesn't support 32-bit
   Windows, the terminal opened the 32-bit one; open the 64-bit one with
   `C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe` and run it there.
-- On macOS, the App Management permission for the terminal you install from (System Settings → Privacy & Security →
-  App Management), which macOS asks for before a program changes another app.
-- On macOS 27, where the patch isn't tested yet, also access to Discord's folder, which that system protects from other
-  apps: System Settings → Privacy & Security → Files & Folders, the terminal, Discord; then quit the terminal and open it
-  again. `install` changes nothing without it, and says so.
+- On macOS 26 and earlier, the App Management permission for the terminal you install from (System Settings → Privacy &
+  Security → App Management), which macOS asks for before a program changes another app.
+- On macOS 27, where the patch isn't tested yet, two permissions for the helper app that `install` sets up (below), and
+  none for the terminal: Discord, under that app in System Settings → Privacy & Security → Files & Folders, since that
+  system protects Discord's folder from other apps; and App Management. The first `install` changes nothing in Discord:
+  it says which ones are missing and opens the settings; run it again once they are on.
 - Optional, for Dictation: a Mac with Apple Silicon and macOS 14 or later, the only ones its model's runtime
   (`mlx`) ships for, and the microphone allowed for Discord in macOS's Privacy settings. Without them the rest works,
   and Dictation shows no button.
@@ -102,7 +103,9 @@ Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
   offered: update by hand («Update»). Once it is allowed, run `install` again.
 - On macOS the patch needs the App Management permission (Requirements), and the scheduled re-patch runs in a helper
   app, «Reparchear Discord (agent-chat-bridge)», that needs it too: the install shows it in the Finder and opens that
-  setting, where you drag it in and turn it on.
+  setting, where you drag it in and turn it on. On macOS 27 that app does everything that touches Discord's folder:
+  the patch, `check-discord`, `uninstall` and the hourly check. Its permissions cover whatever its script in the app
+  folder runs (`docs/decisions/helper-holds-the-permissions.md`): after an uninstall, remove it from both lists.
 
 After a Discord update, the patch is gone, and the scheduled check puts it back, once the new Discord passes
 `agent-chat-bridge check-discord`. With Discord open, one dialog asks first, because it quits Discord and reopens it,
@@ -115,9 +118,9 @@ stays open without it, and a dialog says so.
 The check runs hourly: a LaunchAgent on macOS, which also runs it at login and when Discord changes; a scheduled task
 on Windows, or the sign-in value above where tasks are blocked; and systemd user units on Linux, which also run it two
 minutes after login. By hand, `agent-chat-bridge inject` patches Discord, with it closed; on
-macOS it refuses a version that hasn't started yet, and says so. On macOS 27 the check may be kept out of Discord's
-folder though the terminal isn't (Requirements): a dialog says so once, new releases are still offered, and the patch is
-put back by hand, with that command.
+macOS it refuses a version that hasn't started yet, and says so. On macOS 27, if the helper app loses its access to
+Discord's folder (Requirements), a dialog says so once, new releases are still offered, and that command says which
+permission is missing.
 
 ## Update
 The same check offers each new release once, with what changed and which Discord it was tested with: on a yes it

@@ -5,6 +5,14 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Changed
+- On macOS 27, which lets the user open Discord's folder only to an app, never to a command, the helper app «Reparchear
+  Discord (agent-chat-bridge)» does all that touches it: `install`'s patch, `inject`, `uninject`, `check-discord`,
+  `uninstall` and the scheduled check. It needs Discord turned on under Files & Folders, and App Management; the terminal
+  needs nothing. `install` says so and opens the settings. Whether a patched Discord works on macOS 27 isn't tested yet.
+- `uninstall` removes the patch before the scheduled check, so when the patch can't be removed, as with Discord open,
+  everything stays in place to try again.
+
 ## [0.5.3] - 2026-12-17
 
 Tested with Discord 0.0.428 for macOS, stable web client build 696846.
