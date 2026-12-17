@@ -40,12 +40,12 @@ test("entry: the CLI's requests go to compose, and the watched chats are listene
 });
 
 test("entry: the plugins register in order, with their settings, buttons and styles, and start", () => {
-    assert.deepEqual(plugins.map(p => p.name), ["Corrector", "Autorespuesta", "Dictation"]);
-    assert.deepEqual(plugins.map(p => p.settings?.pluginName), ["Corrector", "Autorespuesta", "Dictation"]);
-    assert.deepEqual([...chatBarButtons.keys()], ["Corrector", "Autorespuesta", "Dictation"]);
+    assert.deepEqual(plugins.map(p => p.name), ["Corrector", "Autorespuesta", "Dictation", "Nota de voz"]);
+    assert.deepEqual(plugins.map(p => p.settings?.pluginName), ["Corrector", "Autorespuesta", "Dictation", "Nota de voz"]);
+    assert.deepEqual([...chatBarButtons.keys()], ["Corrector", "Autorespuesta", "Dictation", "Nota de voz"]);
     assert.deepEqual([...popoverButtons.keys()], ["Corrector", "Autorespuesta"]);
     assert.equal(atLoad.dictation, 1, "Dictation started");
-    assert.equal(atLoad.keydown, 2, "Corrector and Dictation listen to the keyboard");
+    assert.equal(atLoad.keydown, 3, "Corrector, Dictation and Nota de voz listen to the keyboard");
 });
 
 test("entry: the styles wait for the page's head, then go in: the mod's and each plugin's", () => {
@@ -54,11 +54,12 @@ test("entry: the styles wait for the page's head, then go in: the mod's and each
     document.dispatchEvent(new Event("DOMContentLoaded"));
     document.dispatchEvent(new Event("DOMContentLoaded"));
     const styles = [...document.head.querySelectorAll("style")].map(s => s.textContent ?? "");
-    assert.equal(styles.length, 3, "the mod's, Autorespuesta's and Dictation's, once each");
-    const [mod = "", autoreply = "", dictation = ""] = styles;
+    assert.equal(styles.length, 4, "the mod's, Autorespuesta's, Dictation's and Nota de voz's, once each");
+    const [mod = "", autoreply = "", dictation = "", voice = ""] = styles;
     assert.match(mod, /\.dm-settings \.dm-tabs/);
     assert.match(autoreply, /dm-autoreply-selecting/);
     assert.match(dictation, /dm-dictation/);
+    assert.match(voice, /dm-voice/);
 });
 
 test("entry: a plugin declares only what it has; one with a style, once the page has its head, gets it at once", () => {

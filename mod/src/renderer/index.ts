@@ -5,6 +5,7 @@ import "./keepClassic";
 import autorespuesta from "../../../plugins/autorespuesta";
 import corrector from "../../../plugins/corrector";
 import dictation from "../../../plugins/dictation";
+import voice from "../../../plugins/voice";
 import { APP_NAME } from "../name.mts";
 import { _injectButtons } from "../plugin-api/chatButtons";
 import { _buildPopoverElements } from "../plugin-api/messagePopover";
@@ -36,4 +37,4 @@ export function registerPlugin(plugin: PluginDef) {
     plugin.start?.();
 }
 
-for (const plugin of [corrector, autorespuesta, dictation] as PluginDef[]) registerPlugin(plugin);
+for (const plugin of [corrector, autorespuesta, dictation, voice] as PluginDef[]) registerPlugin(plugin);

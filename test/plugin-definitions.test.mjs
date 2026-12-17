@@ -8,7 +8,7 @@ import { expect, test, vi } from "vitest";
 
 vi.mock("../mod/src/plugin-api/discord.ts", () => import("./fake-discord.mjs"));
 
-const plugins = await Promise.all(["corrector", "autorespuesta", "dictation"].map(async name => (await import(`../plugins/${name}/index.tsx`)).default));
+const plugins = await Promise.all(["corrector", "autorespuesta", "dictation", "voice"].map(async name => (await import(`../plugins/${name}/index.tsx`)).default));
 
 test("plugins: name, description and settings as the user sees them", () => {
     const shown = plugins.map(({ name, description, settings, chatBarButton, messagePopoverButton }) => ({

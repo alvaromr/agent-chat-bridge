@@ -34,7 +34,9 @@ const BY_PROPS = {
     MessageActions: ["editMessage", "sendMessage"],
     MessageManager: ["loadSelectedChannelIfNecessary", "fetchMessages"],
     DraftActions: ["clearDraft", "saveDraft"],
-    FluxDispatcher: ["dispatch", "subscribe", "_actionHandlers"]
+    FluxDispatcher: ["dispatch", "subscribe", "_actionHandlers"],
+    RestAPI: ["del", "put", "post", "get"],
+    SnowflakeUtils: ["fromTimestamp", "extractTimestamp"]
 };
 /** An object with these props, each a method that answers with the object's name. */
 const withProps = (name, props) => Object.fromEntries(props.map(p => [p, () => name]));
@@ -88,6 +90,9 @@ function discordModules() {
         { createElement() { } }, { useEffect() { } }, RealReact,
         ...STORES.map(name => name === "UserStore" ? fake.userStore : store(name)),
         ...Object.values(BY_PROPS).flatMap(props => props.map((_, i) => withProps("decoy", props.filter((__, j) => j !== i)))),
+        // superagent, the HTTP library RestAPI wraps, is a function with the same del/put/post/get; the finder skips it
+        // (it keeps only objects) so RestAPI resolves to Discord's client below, not to superagent.
+        Object.assign(function () { }, withProps("superagent", BY_PROPS.RestAPI)),
         ...Object.entries(BY_PROPS).map(([name, props]) => withProps(name, props)),
         { dispatchToLastSubscribed: () => "popout", options: {} }, { options: { logger: {} } },
         { dispatchToLastSubscribed: () => "main", options: { logger: {} } },
@@ -95,7 +100,9 @@ function discordModules() {
         Object.fromEntries([...Object.values(BY_CODE), MODAL].flatMap(decoys).map((decoy, i) => [`decoy${i}`, decoy])),
         Object.fromEntries(Object.keys(BY_CODE).map(name => [name, withTexts(name, BY_CODE[name])])),
         { a: forwardRef(decoys(TEXT_AREA)[0]), b: forwardRef(decoys(TEXT_AREA)[1]), c: forwardRef(decoys(CLICKABLE)[0]), d: class { render() { } } },
-        { Modal: fake.Modal, TextArea: fake.TextArea, Tooltip: fake.Tooltip, Clickable: fake.Clickable }
+        { Modal: fake.Modal, TextArea: fake.TextArea, Tooltip: fake.Tooltip, Clickable: fake.Clickable },
+        // CloudUpload is found by a method only its class has; a decoy class without it comes first.
+        { decoyUpload: class { notTheUploader() { } }, CloudUpload: class { constructor(...args) { this.args = args; } trackUploadFinished() { } } }
     ];
     loaded.forEach((exports, i) => loadedModule(wreq, i, exports));
     return wreq;
@@ -155,6 +162,11 @@ test("discord: components render the one found by all of its code, with the prop
     }
 });
 
+test("discord: CloudUpload is the upload class, built with the arguments it is given", () => {
+    const upload = new discord.CloudUpload("options", "channel", false, 0);
+    assert.deepEqual(upload.args, ["options", "channel", false, 0]);
+});
+
 /** discord.ts loaded afresh on a Discord with only these loaded modules. @returns {Promise<any>} */
 async function discordWith(...exports) {
     vi.resetModules();
@@ -174,6 +186,7 @@ test("discord: a piece Discord no longer has fails on use, naming it", async () 
         ComponentDispatch: () => onlyReact.ComponentDispatch.x,
         ...Object.fromEntries(EXPORTED.map(name => [name, () => onlyReact[name]()])),
         promptToUpload: () => onlyReact.UploadHandler.promptToUpload(),
+        CloudUpload: () => new onlyReact.CloudUpload(),
         transitionToChannel: () => onlyReact.ChannelRouter.transitionToChannel(),
         openModal: () => onlyReact.openModal(),
         ...Object.fromEntries(["Modal", "TextArea", "Tooltip", "Clickable"].map(name => [name, () => onlyReact[name]({})]))

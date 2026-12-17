@@ -5,6 +5,13 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Added
+- Nota de voz: a microphone button in the chat box records your voice and, after you listen to it, sends it as a
+  Discord voice message (the playable bubble, with its waveform and length), not a plain file. It never sends on its
+  own: you confirm with «Enviar», as every other publish does (AGENTS.md, rule 3). The voice is recorded with
+  WebCodecs, packed into Ogg/Opus and uploaded through Discord's own upload path; it stays in memory and is never
+  written to disk. A setting turns the recording's noise reduction off for rawer audio.
+
 ## [0.7.1] - 2026-12-18
 
 Tested with Discord 0.0.428 for macOS, stable web client build 696846.

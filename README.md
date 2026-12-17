@@ -3,8 +3,8 @@
 A bridge between an AI agent and your Discord, with you confirming everything it publishes. A minimal patch of the
 official Discord desktop app for macOS and Windows, and experimentally for Linux (Requirements), adds two plugins
 backed by a local `claude -p`: Corrector (spelling fixes) and Autorespuesta (reply drafts in the user's tone);
-Dictation, which writes what you say into the chat box with a local Whisper model; and the `agent-chat-bridge` CLI to
-use Discord from Claude Code.
+Dictation, which writes what you say into the chat box with a local Whisper model; Nota de voz, which records your
+voice and sends it as a Discord voice message; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
 
 ## Highlights
 - **Claude reads your chats and answers for you.** Ask Claude Code what's new on Discord, to sum up a chat or to
@@ -16,6 +16,8 @@ use Discord from Claude Code.
 - **Fix typos with Claude.** The Corrector fixes spelling, accents, misplaced spaces and chat abbreviations in your
   message, or in the last one you sent with Enter on an empty box; a correction that changes your words waits for you
   to review it.
+- **Send a voice note.** Click the waveform button and record; listen to the note and send it as a Discord voice
+  message, the playable bubble. It never sends on its own: you press «Enviar» (`AGENTS.md`, rule 3).
 
 ## Before you install
 - **Discord's terms:** modifying the client breaks Discord's Terms of Service, so your account is at risk.
@@ -156,6 +158,9 @@ executable, as it says.
   phrase and is never sent: you send it with Enter. Its settings pick the model among the ones on disk, the words
   Whisper should know, replacements for what it still gets wrong, and whether to drop the final period, the capital
   that opens each sentence and the opening `¿` and `¡` (dropped by default).
+- Nota de voz: click the waveform button to start recording and click it again to stop (Escape cancels). A preview
+  opens with the note's length and a player; press «Enviar» to send it as a Discord voice message, or «Descartar» to
+  drop it. Nothing is sent until you press «Enviar». Its only setting turns off the recording's noise reduction.
 - Claude starts the messages it writes as itself with «🤖 »; if you don't want that, say so in your `CLAUDE.md`.
 - Settings are saved in `settings.json` in the app folder: `~/Library/Application Support/agent-chat-bridge/` on macOS,
   `%APPDATA%\agent-chat-bridge\` on Windows and `~/.config/agent-chat-bridge/` on Linux. If that file can't be read, it

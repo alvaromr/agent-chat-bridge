@@ -75,6 +75,26 @@ export const UploadHandler = {
         () => find(filters.byCode("Unexpected mismatch between files and file metadata")))
 };
 
+/** Discord's REST client, the one its own actions post through; used for the voice message, which has no higher action. */
+// Discord's REST client is the object that carries the HTTP verbs. The superagent library it wraps also has del/put/
+// post/get, but as a function; the "object" test skips it (as Vencord does) so post is Discord's {url, body} form, not
+// superagent's (url, data) one. getAPIBaseURL no longer sits on this object, so it cannot be part of the filter.
+export const RestAPI: t.RestAPI = lazyObject("RestAPI", () => find(m => typeof m === "object" && m.del && m.put && m.post && m.get));
+/** Discord's snowflake helper; fromTimestamp makes the nonce a new message needs. */
+export const SnowflakeUtils: t.SnowflakeUtils = lazyObject("SnowflakeUtils", () => find(filters.byProps("fromTimestamp", "extractTimestamp")));
+/** Discord's upload class: a channel file becomes a CDN attachment. Found by a method only its instances have. */
+const cloudUpload = lazy<new (...args: any[]) => t.CloudUpload>("CloudUpload", () => find(m => m.prototype?.trackUploadFinished));
+export const CloudUpload: new (
+    options: { file: File; isClip: boolean; isThumbnail: boolean; platform: number; },
+    channelId: string,
+    showLargeMessageDialog: boolean,
+    reactNativeFileIndex: number
+) => t.CloudUpload = class {
+    constructor(...args: any[]) {
+        return new (cloudUpload())(...args);
+    }
+} as any;
+
 export const showToast = lazyFunction<(toast: t.ToastData) => void>("showToast", () => find(filters.byCode(".currentToastMap.get(", ".toastKey")));
 export const openModal = lazyFunction<(render: (props: t.RenderModalProps) => ReactNode) => string>("openModal",
     () => findInModule(".modalKey?", filters.byCode(",instant:")));
