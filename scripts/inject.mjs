@@ -6,7 +6,7 @@ import { dirname } from "path";
 
 import { asar } from "./asar.mjs";
 import { INSTALLED, modMain } from "./bundle.mjs";
-import { asar as asarPath, discordRunning, original, patchBlocked, resources } from "./discord-app.mjs";
+import { accessBlocked, asar as asarPath, discordRunning, original, patchBlocked, resources } from "./discord-app.mjs";
 import { system } from "./os/index.mjs";
 
 // A loader is a few hundred bytes; Discord's own app.asar is megabytes.
@@ -61,7 +61,7 @@ function uninstall(app, kept) {
 export function patch(command) {
     if (command !== "install" && command !== "uninstall") fail(TEXT.usage);
     // Before the check of a running Discord: seeing it run from the app to patch is what lets the next try patch it.
-    const blocked = command === "install" && patchBlocked();
+    const blocked = accessBlocked() ?? (command === "install" ? patchBlocked() : null);
     if (blocked) fail(blocked);
     if (discordRunning()) fail(TEXT.running);
     try {

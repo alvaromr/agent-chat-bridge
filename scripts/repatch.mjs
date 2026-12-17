@@ -17,7 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { executableName, INSTALLED, STATE, unpack, UV, VERSION } from "./bundle.mjs";
-import { discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
+import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
 import { exec, output } from "./os/exec.mjs";
 import { system } from "./os/index.mjs";
 import { ANSWER_WAIT_MS, download, latestRelease } from "./release-feed.mjs";
@@ -31,6 +31,8 @@ const SEEN = join(STATE, "repatch-seen-version");
 const ASKED = join(STATE, "repatch-asked-version");
 /** The last thing that keeps a version from being patched the user was told, so each is told once. */
 const TOLD = join(STATE, "repatch-told");
+/** What TOLD keeps while the check can't read Discord's folder, nor so its version. */
+const NO_ACCESS = "access";
 /** Left for `apply` when Discord was closed, so that it stays closed. */
 const KEEP_CLOSED = join(STATE, "repatch-keep-closed");
 /** The last release offered: it offers each one once. */
@@ -74,17 +76,26 @@ const TEXT = {
         + (INSTALLED
             ? "Una versión nueva de agent-chat-bridge lo adaptará, y se te ofrecerá aquí."
             : `Mira ${LOG} y adapta mod/ (AGENTS.md, «When Discord updates»): cuando encaje, seguiré yo.`),
+    noAccess: "El sistema no deja que la comprobación programada lea la carpeta de Discord, así que no puede volver a poner "
+        + `el parche cuando Discord se actualice. Si te faltan los plugins, cierra Discord y ejecuta ${CLI} inject en tu `
+        + "terminal: si a ella también le falta el permiso, te dirá cómo dárselo.",
     notStarted: version => `Discord ${version} no ha llegado a arrancar, así que no le he puesto el parche. Ábrelo: cuando haya `
         + "arrancado y lo tengas cerrado, lo haré.",
     stillRunning: "Discord no se ha cerrado, así que no le he puesto el parche. Lo haré cuando lo tengas cerrado.",
     updateWaits: "La versión nueva de agent-chat-bridge está instalada, pero Discord no se ha cerrado y sigue con la anterior. "
         + `Ciérralo y ejecuta ${CLI} repatch apply.`,
+    updateNoAccess: "La versión nueva de agent-chat-bridge está instalada, pero el sistema no deja que la comprobación lea la "
+        + "carpeta de Discord, así que falta ponerla en Discord: ciérralo y ejecuta "
+        + `${INSTALLED ? "agent-chat-bridge install" : "pnpm inject"} en tu terminal.`,
     failed: step => [`No se ha podido volver a parchear Discord: ha fallado ${CLI} ${step}. Mira ${LOG}.`, system.permissionHint]
         .filter(Boolean).join(" "),
     done: version => `Discord ${version} vuelve a estar parcheado.`,
     update: (current, latest, notes) => `Hay una versión nueva de agent-chat-bridge: ${latest.slice(1)} (tienes la `
-        + `${current.slice(1)}).\n\n${notes}\n\n¿La instalo? Discord se cerrará y se volverá a abrir; si estás en una `
-        + "llamada, se cortará.",
+        + `${current.slice(1)}).\n\n${notes}\n\n¿La instalo? `
+        + (accessBlocked()
+            ? "Luego tendrás que terminar tú con un comando, que te diré, porque el sistema no deja que la comprobación lea "
+            + "la carpeta de Discord."
+            : "Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará."),
     install: "Instalar",
     updateFailed: (latest, current) => `No se ha podido instalar la versión ${latest.slice(1)}: ha fallado su instalación. `
         + `Sigues con la ${current.slice(1)}. Mira ${LOG}.`,
@@ -242,12 +253,18 @@ function apply() {
     if (version) {
         note(SEEN, version);
         system.notify(TEXT.done(version));
-    } else if (keepClosed) tellOnce(discordVersion(), failed, TEXT.failed(failed)); // each check tries it again
+    } else if (keepClosed) tellOnce(accessBlocked() ? NO_ACCESS : discordVersion(), failed, TEXT.failed(failed)); // each check tries it again
     else alert(TEXT.failed(failed));
 }
 
 /** Patches a Discord that lost the patch: closed, at once; open, if the user says yes, once per version. */
 async function checkPatch() {
+    if (accessBlocked()) {
+        console.log("Discord's folder can't be read: the system denies it");
+        if (firstSeen(TOLD, NO_ACCESS)) alert(TEXT.noAccess);
+        return;
+    }
+    if (noted(TOLD) === NO_ACCESS) rmSync(TOLD); // so that losing the access again is told again
     if (!system.resources()) {
         console.log("Discord is not installed");
         return;
@@ -281,6 +298,12 @@ async function checkPatch() {
     const question = pending ? TEXT.questionPending : TEXT.question;
     if (discordRunning() && !(firstSeen(ASKED, version) && ask(question(version), TEXT.repatch))) return;
     if (!isPatched()) await repatch(TEXT.stillRunning);
+}
+
+/** Has Discord load the release just installed, or tells the user how to, where the check can't read its folder. */
+async function loadUpdate() {
+    if (accessBlocked()) alert(TEXT.updateNoAccess);
+    else await repatch(TEXT.updateWaits);
 }
 
 /** A release tag's x.y.z as numbers, or null for any other tag. */
@@ -320,7 +343,7 @@ async function checkUpdate() {
     console.log(`Updating ${current} to ${latest}`);
     output("git", ["checkout", "--quiet", latest]);
     if (setUp()) {
-        await repatch(TEXT.updateWaits);
+        await loadUpdate();
         return;
     }
     output("git", ["checkout", "--quiet", current]);
@@ -370,7 +393,7 @@ async function checkRelease() {
         return;
     }
     replaceExecutable(executable);
-    await repatch(TEXT.updateWaits);
+    await loadUpdate();
 }
 
 /** Puts the new executable where this one is: elsewhere a rename replaces it at once; Windows lets a running one be renamed, not replaced. */

@@ -89,6 +89,18 @@ async function claudeReady() {
 }
 
 /**
+ * Whether Discord's folder can be read; if not, the user reads why before anything changes: an install would stop
+ * halfway, and an uninstall would leave Discord patched without the patch's files, and so unable to start.
+ */
+async function discordReadable() {
+    const blocked = (await import("./discord-app.mjs")).accessBlocked();
+    if (!blocked) return true;
+    console.error(blocked);
+    process.exitCode = 1;
+    return false;
+}
+
+/**
  * The files, the skill, with `--dictation` Dictation's engine and model, the patch and the scheduled check. Discord
  * must be closed for the patch; Dictation's download comes first, so it can be open meanwhile.
  */
@@ -99,7 +111,7 @@ async function install(/** @type {string[]} */ options) {
         process.exitCode = 2;
         return;
     }
-    if (!await claudeReady()) return;
+    if (!await claudeReady() || !await discordReadable()) return;
     unpack();
     rmSync(SKILL, { recursive: true, force: true });
     cpSync(join(STATE, "skills", "agent-chat-bridge"), SKILL, { recursive: true });
@@ -112,7 +124,7 @@ async function install(/** @type {string[]} */ options) {
 
 /** The scheduled check, the patch, the skill and the files go; the settings stay, and so does the executable. */
 async function uninstall() {
-    if (!fromExecutable()) return;
+    if (!fromExecutable() || !await discordReadable()) return;
     await repatch("uninstall");
     if (existsSync((await import("./discord-app.mjs")).original())) await inject("uninstall");
     rmSync(SKILL, { recursive: true, force: true });

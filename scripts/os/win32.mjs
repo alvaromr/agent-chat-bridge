@@ -75,6 +75,8 @@ export const permissionHint = "";
 /** Why neither the task nor the Run value may be set up: Windows lets security software and policies block both. */
 export const schedulerHint = "El software de seguridad o una directiva de Windows pueden bloquear schtasks.exe y "
     + "PowerShell, que la preparan: pide que los permitan.";
+/** Only macOS keeps other programs out of Discord's folder (darwin.mjs). */
+export const accessBlocked = () => null;
 /** Only macOS rejects an app patched before its first start (darwin.mjs): here Discord can be patched at once. */
 export const patchBlocked = () => null;
 /** Asked only while the patch is blocked, which it never is here. */

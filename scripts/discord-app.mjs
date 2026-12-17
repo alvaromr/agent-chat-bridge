@@ -12,8 +12,13 @@ const TEXT = {
         + "arrancar. En Linux, Flatpak y Snap no son compatibles: instala el .deb o el .tar.gz."
 };
 
-/** Discord's resources folder, or an error when no Discord is installed where this system keeps it. */
+/** Why the system keeps this program out of Discord's folder, in the user's words, or null (scripts/os/darwin.mjs). */
+export const accessBlocked = () => system.accessBlocked();
+
+/** Discord's resources folder, or an error when it can't be read or no Discord is installed where this system keeps it. */
 export function resources() {
+    const blocked = accessBlocked();
+    if (blocked) throw new Error(blocked);
     const dir = system.resources();
     if (!dir) throw new Error(TEXT.notFound);
     return dir;

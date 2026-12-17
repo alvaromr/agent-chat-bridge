@@ -47,6 +47,9 @@ Whisper model; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
   `C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe` and run it there.
 - On macOS, the App Management permission for the terminal you install from (System Settings → Privacy & Security →
   App Management), which macOS asks for before a program changes another app.
+- On macOS 27, where the patch isn't tested yet, also access to Discord's folder, which that system protects from other
+  apps: System Settings → Privacy & Security → Files & Folders, the terminal, Discord; then quit the terminal and open it
+  again. `install` changes nothing without it, and says so.
 - Optional, for Dictation: a Mac with Apple Silicon and macOS 14 or later, the only ones its model's runtime
   (`mlx`) ships for, and the microphone allowed for Discord in macOS's Privacy settings. Without them the rest works,
   and Dictation shows no button.
@@ -112,7 +115,9 @@ stays open without it, and a dialog says so.
 The check runs hourly: a LaunchAgent on macOS, which also runs it at login and when Discord changes; a scheduled task
 on Windows, or the sign-in value above where tasks are blocked; and systemd user units on Linux, which also run it two
 minutes after login. By hand, `agent-chat-bridge inject` patches Discord, with it closed; on
-macOS it refuses a version that hasn't started yet, and says so.
+macOS it refuses a version that hasn't started yet, and says so. On macOS 27 the check may be kept out of Discord's
+folder though the terminal isn't (Requirements): a dialog says so once, new releases are still offered, and the patch is
+put back by hand, with that command.
 
 ## Update
 The same check offers each new release once, with what changed and which Discord it was tested with: on a yes it

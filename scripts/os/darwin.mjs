@@ -3,7 +3,7 @@
 // and a helper app that patches Discord.
 // macOS lets only an app with its App Management permission change another app, and grants it to one exact build: so
 // the helper stays the same build, and what it runs lives in a script beside it.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -41,11 +41,33 @@ const TEXT = {
     grant: `Falta un paso: arrastra «${HELPER_NAME}», que te he mostrado en el Finder, a Ajustes → Privacidad y `
         + "seguridad → Gestión de las apps, que te he abierto, y actívala. Sin ese permiso, macOS no la deja parchear Discord.",
     revoke: `Quita «${HELPER_NAME}» de Gestión de las apps.`,
-    permission: `Si dice EPERM, activa «${HELPER_NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps.`,
+    permission: `Si dice EPERM, activa «${HELPER_NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps; si dice `
+        + "que macOS no deja leer la carpeta de Discord, activa Discord para ella en Archivos y carpetas.",
+    noAccess: `macOS no me deja leer la carpeta de Discord (${DISCORD}). Desde macOS 27, protege los datos de Discord frente `
+        + "a otras aplicaciones, y tú puedes permitirlo: abre Ajustes → Privacidad y seguridad → Archivos y carpetas, busca "
+        + "la app desde la que ejecutas esto (tu terminal), activa en ella Discord, ciérrala del todo (Cmd+Q), ábrela y "
+        + "repite el comando. No se ha cambiado nada en Discord.",
     notRun: "Esta versión de Discord aún no ha arrancado sin parche, y si la parcheo ahora macOS la dará por dañada y no "
         + "la dejará abrir. Abre Discord (si ya está abierto, ciérralo y vuelve a abrirlo), espera a que cargue y "
         + "repite: te pedirá que lo cierres."
 };
+
+/**
+ * Why this program can't read Discord's folder, in the user's words, or null. Since macOS 27, XProtect's list of
+ * protected apps, Discord among them, keeps other developers' programs out of their data until the user allows each in
+ * Privacy & Security (macOS 27 release notes, «System Integrity Protection»). The permission belongs to the app that
+ * runs this: a terminal's isn't the LaunchAgent's, nor the helper's.
+ */
+export function accessBlocked() {
+    try {
+        if (existsSync(DISCORD)) readdirSync(DISCORD);
+        return null;
+    } catch (err) {
+        const code = /** @type {NodeJS.ErrnoException} */ (err).code;
+        if (code !== "EPERM" && code !== "EACCES") throw err;
+        return TEXT.noAccess;
+    }
+}
 
 /**
  * The resources of the newest app-<version> folder, the version a Discord opened next ends up running, or null before

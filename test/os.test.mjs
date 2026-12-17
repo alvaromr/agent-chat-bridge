@@ -154,7 +154,8 @@ test("posix: macOS and Linux keep what is written where it is written, and insta
 });
 
 test("win32 and linux: Discord can be patched before it has run, without looking at what runs", async () => {
-    for (const system of [await win32(), await linux()]) assert.deepEqual([system.patchBlocked(), system.runningUnpatched()], [null, false]);
+    for (const system of [await win32(), await linux()])
+        assert.deepEqual([system.accessBlocked(), system.patchBlocked(), system.runningUnpatched()], [null, null, false]);
     assert.deepEqual(machine.runs, []);
 });
 

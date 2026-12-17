@@ -5,6 +5,12 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- On macOS 27, which protects Discord's folder from other apps, `install`, `uninstall`, `inject` and `uninject` change
+  nothing while they can't read it, and say how to allow it in System Settings, instead of failing with a stack trace.
+  The scheduled check says it once, instead of failing every hour, and still offers the new releases. Earlier versions
+  don't offer them there: update by hand (README, «Update»). Whether the patch works on macOS 27 isn't tested yet.
+
 ## [0.5.2] - 2026-12-17
 
 Tested with Discord 0.0.428 for macOS, stable web client build 696846.

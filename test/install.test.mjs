@@ -24,6 +24,8 @@ const fake = vi.hoisted(() => ({
     sync: 0,
     download: /** @type {number | null} */ (0),
     canRun: true,
+    /** Why Discord's folder can't be read, or null. */
+    blocked: /** @type {string | null} */ (null),
     /** Whether `repatch install` could schedule the check. */
     scheduled: true,
     /**
@@ -63,7 +65,7 @@ vi.mock("../scripts/repatch.mjs", () => ({
         return fake.scheduled;
     }
 }));
-vi.mock("../scripts/discord-app.mjs", () => ({ original: () => fake.patched ? join(fake.home, "_app.asar") : join(fake.home, "none") }));
+vi.mock("../scripts/discord-app.mjs", () => ({ accessBlocked: () => fake.blocked, original: () => fake.patched ? join(fake.home, "_app.asar") : join(fake.home, "none") }));
 // Each check runs as its module loads, as node:test runs a file's tests.
 vi.mock("../scripts/check-discord/code.mjs", () => (fake.steps.push("check code"), {}));
 vi.mock("../scripts/check-discord/css.mjs", () => (fake.steps.push("check css"), {}));
@@ -89,7 +91,7 @@ const LOGGED_IN = '{\n  "loggedIn": true,\n  "authMethod": "claude.ai"\n}\n';
 
 let out, err;
 beforeEach(() => {
-    Object.assign(fake, { home: mkdtempSync(join(tmpdir(), "install-")), steps: [], patched: true, sync: 0, download: 0, canRun: true, scheduled: true });
+    Object.assign(fake, { home: mkdtempSync(join(tmpdir(), "install-")), steps: [], patched: true, sync: 0, download: 0, canRun: true, blocked: null, scheduled: true });
     fake.auth = { status: 0, stdout: LOGGED_IN };
     stubAppFolders(fake.home);
     mkdirSync(dirname(claudeBin()), { recursive: true });
@@ -163,6 +165,17 @@ test("install: without Claude Code, or logged out, it says how to fix it and ins
         await cli(["install"]);
         assert.deepEqual([fake.steps, process.exitCode, err.mock.calls.at(-1)], [[], 1, [said]]);
     }
+});
+
+test("install and uninstall: with Discord's folder blocked they say why and change nothing", async () => {
+    asExecutable();
+    fake.blocked = "sin acceso";
+    await cli(["install", "--dictation"]);
+    assert.deepEqual([fake.steps, process.exitCode, existsSync(state()), existsSync(skill())], [[], 1, false, false]);
+    process.exitCode = undefined;
+    await cli(["uninstall"]);
+    assert.deepEqual([fake.steps, process.exitCode], [[], 1], "a patch left without its files would break Discord");
+    assert.deepEqual([out.mock.calls, err.mock.calls], [[], [["sin acceso"], ["sin acceso"]]]);
 });
 
 const WORKER = () => join(state(), "dictation", "worker");

@@ -60,7 +60,9 @@ const fresh = () => ({
     files: {},
     downloads: [],
     sync: 0,
-    processes: []
+    processes: [],
+    /** The error code of reading Discord's data folder, as macOS 27 answers an app the user hasn't allowed. */
+    unreadable: ""
 });
 
 vi.mock("node:os", async original => ({ ...(/** @type {any} */ (await original())), homedir: () => machine.home, userInfo: () => ({ uid: 501 }) }));
@@ -95,6 +97,11 @@ vi.mock("node:fs", async original => {
     const resources = "/Applications/Discord.app/Contents/Resources";
     return {
         ...fs,
+        readdirSync: (path, options) => {
+            if (machine.unreadable && path === `${machine.home}/Library/Application Support/discord`)
+                throw Object.assign(new Error(`${machine.unreadable}, scandir '${path}'`), { code: machine.unreadable });
+            return fs.readdirSync(path, options);
+        },
         existsSync: path => path === `${resources}/app.asar` ? machine.installed : path === `${resources}/_app.asar` ? machine.patched : fs.existsSync(path),
         readFileSync: (path, encoding) => path === `${resources}/build_info.json`
             ? machine.version ? JSON.stringify({ releaseChannel: "stable", version: machine.version }) : fs.readFileSync(`${machine.home}/none`, encoding)
@@ -317,6 +324,78 @@ test("inject: under the launcher, it refuses to patch a version that hasn't run 
     assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "not refused: it got to the restore");
 });
 
+const NO_ACCESS = () => `macOS no me deja leer la carpeta de Discord (${DISCORD()}). Desde macOS 27, protege los datos de Discord frente a `
+    + "otras aplicaciones, y tú puedes permitirlo: abre Ajustes → Privacidad y seguridad → Archivos y carpetas, busca la app desde la que "
+    + "ejecutas esto (tu terminal), activa en ella Discord, ciérrala del todo (Cmd+Q), ábrela y repite el comando. No se ha cambiado nada "
+    + "en Discord.";
+
+test("discord-app: a Discord folder macOS won't let this program read is told apart from a missing one, and from any other failure", async () => {
+    const app = await import("../scripts/discord-app.mjs");
+    assert.equal(app.accessBlocked(), null, "no folder");
+    launcher("0.0.424");
+    assert.equal(app.accessBlocked(), null, "readable");
+    for (const code of ["EPERM", "EACCES"]) {
+        machine.unreadable = code;
+        assert.equal(app.accessBlocked(), NO_ACCESS(), code);
+        assert.throws(app.resources, { message: NO_ACCESS() });
+    }
+    machine.unreadable = "EIO";
+    assert.throws(app.accessBlocked, { code: "EIO" });
+});
+
+test("inject: with Discord's folder blocked it neither patches nor restores, and says how to allow it", async () => {
+    launcher("0.0.424");
+    machine.unreadable = "EPERM";
+    vi.spyOn(process, "exit").mockImplementation(code => {
+        throw new Error(`exit ${code}`);
+    });
+    const { patch } = await import("../scripts/inject.mjs");
+    for (const command of ["install", "uninstall"]) {
+        assert.throws(() => patch(command), { message: "exit 1" });
+        assert.deepEqual(errors.mock.calls.at(-1), [NO_ACCESS()]);
+    }
+    assert.deepEqual(machine.runs, []);
+});
+
+const CHECK_BLOCKED = failure("El sistema no deja que la comprobación programada lea la carpeta de Discord, así que no puede volver a poner el parche "
+    + "cuando Discord se actualice. Si te faltan los plugins, cierra Discord y ejecuta pnpm inject en tu terminal: si a ella también le falta el "
+    + "permiso, te dirá cómo dárselo.");
+
+test("repatch: with Discord's folder blocked, the check says it once, and goes on by itself once it can read it", async () => {
+    launcher("0.0.424");
+    machine.unreadable = "EPERM";
+    await main("run");
+    assert.deepEqual(machine.runs, [CHECK_BLOCKED, DESCRIBE]);
+    assert.deepEqual(logged.mock.calls, [["Discord's folder can't be read: the system denies it"]]);
+    machine.runs = [];
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(machine.runs, [DESCRIBE], "told once, and it still looks for a release");
+    Object.assign(machine, { unreadable: "", processes: started("0.0.424"), runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.ok(machine.runs.includes(`open ${HELPER()}`));
+    Object.assign(machine, { unreadable: "EPERM", runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.deepEqual(machine.runs, [CHECK_BLOCKED, DESCRIBE], "an access lost again is told again");
+});
+
+test("repatch: with Discord closed and its folder blocked for the helper, the failed patch is told once and Discord stays closed", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { unreadable: "EPERM", inject: false, running: false });
+    for (const told of [1, 0]) {
+        mkdirSync(dirname(KEEP_CLOSED()), { recursive: true });
+        writeFileSync(KEEP_CLOSED(), "");
+        machine.runs = [];
+        vi.resetModules();
+        await main("apply");
+        assert.deepEqual(machine.runs.slice(0, 2), ["pnpm build", "pnpm inject"]);
+        assert.equal(machine.runs.length, 2 + told);
+        if (told) assert.match(machine.runs[2], /ha fallado pnpm inject\./);
+    }
+});
+
 const LOG_WAITS = version => [`Discord ${version} lost the patch, and waits to start unpatched before it is patched`];
 /** What a run does besides looking at what runs. */
 const actions = () => machine.runs.filter(run => run !== PS && run !== "pgrep");
@@ -500,7 +579,8 @@ test("repatch: a failed build patches nothing, a failed patch says so and points
         await main("apply");
         assert.deepEqual(machine.runs, [...expected, "open -a Discord", failure(
             `No se ha podido volver a parchear Discord: ha fallado pnpm ${step}. Mira ${LOG()}. Si dice EPERM, `
-            + `activa «${NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps.`)], step);
+            + `activa «${NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps; si dice que macOS no deja leer la `
+            + "carpeta de Discord, activa Discord para ella en Archivos y carpetas.")], step);
         assert.equal(existsSync(SEEN()), false, "so the check tries again");
     }
 });
@@ -692,6 +772,14 @@ test("update: a Discord that doesn't quit keeps the old patch, and a dialog says
     await main("run");
     assert.equal(machine.runs.at(-1), failure("La versión nueva de agent-chat-bridge está instalada, pero Discord no se ha cerrado y sigue con la "
         + "anterior. Ciérralo y ejecuta pnpm repatch apply."));
+});
+
+test("update: with Discord's folder blocked, a clone's new release is installed and the user told to patch Discord with it", async () => {
+    launcher("0.0.424");
+    Object.assign(machine, { unreadable: "EPERM", at: "v0.2.0", remote: ["v0.3.0"] });
+    await main("run");
+    assert.equal(machine.at, "v0.3.0");
+    assert.match(machine.runs.at(-1), /falta ponerla en Discord: ciérralo y ejecuta pnpm inject en tu terminal\./);
 });
 
 test("update: each release is offered once, so a declined one stays quiet", async () => {
@@ -1125,6 +1213,21 @@ test("update, executable: a newer release is offered once with its notes; on yes
     vi.resetModules();
     await main("run");
     assert.deepEqual(machine.runs, [], "each release is offered once");
+});
+
+test("update, executable: with Discord's folder blocked, a release is still offered and installed, and the user told how to finish", async () => {
+    const exe = asExecutable();
+    launcher("0.0.424");
+    machine.unreadable = "EPERM";
+    await import("../scripts/release-key.mjs");
+    await publish("v99.0.0");
+    await main("run");
+    const offer = updateDialog("v99.0.0").replace("Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará.",
+        "Luego tendrás que terminar tú con un comando, que te diré, porque el sistema no deja que la comprobación lea la carpeta de Discord.");
+    assert.deepEqual(machine.runs, [CHECK_BLOCKED.replace("pnpm inject", "agent-chat-bridge inject"), offer,
+        failure("La versión nueva de agent-chat-bridge está instalada, pero el sistema no deja que la comprobación lea la carpeta de Discord, así "
+            + "que falta ponerla en Discord: ciérralo y ejecuta agent-chat-bridge install en tu terminal.")]);
+    assert.equal(readFileSync(exe, "utf8"), "new");
 });
 
 test("update, executable: declined, nothing is downloaded; a release that isn't newer, isn't one, or lacks this system's executable asks nothing", async () => {
