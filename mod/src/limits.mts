@@ -1,5 +1,9 @@
-// Limits that mod/ enforces and the CLI's --help states, defined once. No imports and only erasable TypeScript, so
-// scripts/agent-chat-bridge.mjs loads it with plain Node; .mts keeps Node from guessing its module type.
+// The limits and the kinds of chat that mod/ enforces and the CLI's --help states, defined once. No imports and only
+// erasable TypeScript, so scripts/agent-chat-bridge.mjs loads it with plain Node; .mts keeps Node from guessing its
+// module type.
+
+/** What `list` and `unread` filter by, as the user types them. */
+export const CHAT_KINDS = ["dm", "grupo", "canal", "hilo"] as const;
 
 /** Rule 3: `send`, `edit`, `delete` and `react` share these, per chat and in total. */
 export const MIN_SEND_INTERVAL_MS = 5000;

@@ -82,9 +82,10 @@ test("read: --limit is a number", () => {
 
 test("read: --older from 1 to 3, and not with --more", () => {
     const readUsage = help(["read", "--help"]).split("\n")[0];
-    for (const older of ["4", "dos", "13"]) usage(["read", "1", "--older", older], `--older debe ser 1, 2 o 3\nUso: ${readUsage}`);
+    for (const older of ["0", "4", "dos", "x2", "2x", "13"])
+        usage(["read", "1", "--older", older], `--older debe ser un número de 1 a 3\nUso: ${readUsage}`);
     usage(["read", "1", "--older", "1", "--more"]);
-    assert.deepEqual(request(["read", "1", "--older", "2"]), { read: "1", older: 2 });
+    for (const older of [1, 3]) assert.deepEqual(request(["read", "1", "--older", String(older)]), { read: "1", older });
 });
 
 test("edit and delete", () => {

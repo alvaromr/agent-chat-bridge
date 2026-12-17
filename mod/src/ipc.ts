@@ -1,4 +1,5 @@
 // IPC channel names shared by the main process and the preload.
+import type { CHAT_KINDS } from "./limits.mts";
 import { APP_NAME } from "./name.mts";
 
 export const IPC = {
@@ -49,9 +50,9 @@ export interface ComposeRequest {
     limit?: number;
     /** With `read`: only unread messages. */
     unreadOnly?: boolean;
-    /** With `read`: like scrolling up, load up to 3 older pages until the first unread message. */
+    /** With `read`: like scrolling up, load up to MAX_EXTRA_PAGES (limits.mts) until the first unread message. */
     more?: boolean;
-    /** With `read`, instead of `more`: like scrolling up, load this many older pages (1 to 3), read or not. */
+    /** With `read`, instead of `more`: like scrolling up, load this many older pages, up to the same limit, read or not. */
     older?: number;
     /** With a draft or `sendDirect`: reply to this message of the chat, as Discord's Reply button does. */
     replyTo?: string;
@@ -101,7 +102,7 @@ export interface Reaction {
 
 export interface ComposeCandidate {
     id: string;
-    kind: "dm" | "grupo" | "canal" | "hilo";
+    kind: typeof CHAT_KINDS[number];
     label: string;
 }
 

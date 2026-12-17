@@ -3,9 +3,8 @@
 import { isAbsolute } from "path";
 
 import { type Command, commandOf, type ComposeRequest } from "./ipc";
-import { MAX_ATTACHMENTS, MAX_EXTRA_PAGES, MAX_READ_LIMIT, MAX_WATCHED_CHATS } from "./limits.mts";
+import { CHAT_KINDS, MAX_ATTACHMENTS, MAX_EXTRA_PAGES, MAX_READ_LIMIT, MAX_WATCHED_CHATS } from "./limits.mts";
 
-const KINDS = ["dm", "grupo", "canal", "hilo"];
 /** The longest message text Discord takes, with Nitro. */
 const MAX_TEXT = 4000;
 /** The longest chat name a draft can search for. */
@@ -14,7 +13,7 @@ const MAX_QUERY = 200;
 const isId = (v: unknown) => typeof v === "string" && /^\d{1,20}$/.test(v);
 const isTime = (v: unknown) => v === undefined || (Number.isSafeInteger(v) && (v as number) >= 0);
 const isServer = (v: unknown) => v === undefined || (typeof v === "string" && v.length >= 1 && v.length <= 100);
-const isKinds = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(k => KINDS.includes(k as string)));
+const isKinds = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(k => CHAT_KINDS.includes(k)));
 const isFlag = (v: unknown) => v === undefined || typeof v === "boolean";
 /** The text the user confirmed for a send. */
 const isConfirmed = (v: unknown) => typeof v === "string" && v.length <= MAX_TEXT;

@@ -7,6 +7,7 @@ import { resolve } from "path";
 import { parseArgs } from "util";
 
 import {
+    CHAT_KINDS,
     DEFAULT_READ_LIMIT,
     MAX_ATTACHMENT_MB,
     MAX_ATTACHMENTS,
@@ -20,7 +21,7 @@ import { appDataDir, socketPath } from "../mod/src/platform.mts";
 import { VERSION } from "./bundle.mjs";
 import { LOCAL_COMMANDS } from "./install.mjs";
 
-const KINDS = ["dm", "grupo", "canal", "hilo"];
+const KINDS_USAGE = `[${CHAT_KINDS.join("|")} ...]`;
 
 const DATE_HELP = `Fechas (--since, --until): hoy, ayer, semana (desde el lunes), AAAA-MM-DD o AAAA-MM-DDTHH:MM, en hora local.
   --until con un día lo incluye entero.`;
@@ -145,7 +146,7 @@ Para contestar automáticamente, sigue las reglas de «Auto-reply» de la skill 
     },
     list: {
         summary: "lista los chats, del más reciente al más antiguo",
-        usage: "agent-chat-bridge list [dm|grupo|canal|hilo ...] [--server <nombre>] [--since <fecha>] [--until <fecha>]",
+        usage: `agent-chat-bridge list ${KINDS_USAGE} [--server <nombre>] [--since <fecha>] [--until <fecha>]`,
         help: `Lista id, tipo y nombre de los chats de los tipos dados (todos si no se dan).
 ${FILTER_HELP}
 
@@ -156,7 +157,7 @@ ${DATE_HELP}`,
     },
     unread: {
         summary: "lista los chats con mensajes sin leer, silenciados incluidos",
-        usage: "agent-chat-bridge unread [dm|grupo|canal|hilo ...] [--server <nombre>] [--since <fecha>] [--until <fecha>]",
+        usage: `agent-chat-bridge unread ${KINDS_USAGE} [--server <nombre>] [--since <fecha>] [--until <fecha>]`,
         help: `Lista los chats con mensajes sin leer de los tipos dados (todos si no se dan) y sus recuentos, sin
 contenido. Los silenciados llevan "silenciado": true. En canales de servidor los recuentos suelen salir a 0: lee el
 chat (read --unread) para ver cuáles son.
@@ -208,7 +209,8 @@ ${DATE_HELP}`,
         validate: (_, o) => {
             if (o.older === undefined) return null;
             if (o.more) return "--more y --older no van juntos";
-            return /^[1-3]$/.test(o.older) ? null : "--older debe ser 1, 2 o 3";
+            const inRange = /^\d+$/.test(o.older) && Number(o.older) >= 1 && Number(o.older) <= MAX_EXTRA_PAGES;
+            return inRange ? null : `--older debe ser un número de 1 a ${MAX_EXTRA_PAGES}`;
         },
         request: ([id], o) => ({
             read: id,
@@ -293,7 +295,7 @@ export function buildRequest(argv) {
 
     const [min, max] = Array.isArray(command.positionals) ? command.positionals : [command.positionals, command.positionals];
     const bad = command.positionals === "kinds"
-        ? positionals.some(k => !KINDS.includes(k))
+        ? positionals.some(k => !CHAT_KINDS.includes(/** @type {any} */ (k)))
         : positionals.length < min || positionals.length > max;
     if (bad) throw new UsageError(TEXT.usage(command.usage));
     const invalid = command.validate?.(positionals, values);
