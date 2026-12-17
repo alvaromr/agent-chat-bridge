@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-17
+
+Tested with Discord 0.0.428 for macOS, stable web client build 696846.
+
 ### Fixed
 - The scheduled check no longer stays stuck when GitHub stops answering, as a connection cut while the computer sleeps
   can: it gives up on the releases after a minute and tries again on its next run. Stuck, it kept every later check
