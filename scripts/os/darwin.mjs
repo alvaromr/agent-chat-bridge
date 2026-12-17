@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 
 import { APP_NAME } from "../../mod/src/name.mts";
 import { REPO, STATE } from "../bundle.mjs";
-import { newestApp } from "./app-folders.mjs";
+import { appFolders, newestApp } from "./app-folders.mjs";
 import { exec, output } from "./exec.mjs";
 import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWord } from "./posix.mjs";
 
@@ -52,6 +52,8 @@ const HELPER_NAME = `Reparchear Discord (${APP_NAME})`;
  */
 const CHECK_INTERVAL_S = 3_600;
 
+const minutes = (/** @type {number} */ ms) => `${Math.ceil(ms / 60_000)} minutos`;
+
 /** What the user reads on macOS only. */
 const TEXT = {
     grant: `Falta un paso: arrastra «${HELPER_NAME}», que te he mostrado en el Finder, a Ajustes → Privacidad y `
@@ -61,7 +63,10 @@ const TEXT = {
         + "macOS no la deja parchear Discord.",
     revoke: `Quita «${HELPER_NAME}» de Gestión de las apps y, si está, de Archivos y carpetas.`,
     write: app => `Da a ${app} el permiso Gestión de las apps (Ajustes → Privacidad y seguridad) y repite.`,
+    asking: wait => `Se lo pido a «${HELPER_NAME}» y espero su respuesta, ${minutes(wait)} como mucho.`,
     noAnswer: log => `«${HELPER_NAME}» no ha podido terminar. Mira ${log}.`,
+    noAnswerYet: (wait, log) => `«${HELPER_NAME}» no ha respondido en ${minutes(wait)}, así que dejo de esperar. Si macOS te `
+        + `pregunta algo sobre esa app, permítelo y repite. Si no, mira ${log}: dice qué estaba haciendo.`,
     permission: `Si dice EPERM, activa «${HELPER_NAME}» en Ajustes → Privacidad y seguridad → Gestión de las apps; si dice `
         + "que macOS no deja leer la carpeta de Discord, activa Discord para ella en Archivos y carpetas.",
     noAccess: `macOS protege la carpeta de Discord (${DISCORD}) y no deja que la lea «${HELPER_NAME}», la app que lo hace `
@@ -70,7 +75,13 @@ const TEXT = {
         + "Discord.",
     notRun: "Esta versión de Discord aún no ha arrancado sin parche, y si la parcheo ahora macOS la dará por dañada y no "
         + "la dejará abrir. Abre Discord (si ya está abierto, ciérralo y vuelve a abrirlo), espera a que cargue y "
-        + "repite: te pedirá que lo cierres."
+        + "repite: te pedirá que lo cierres.",
+    otherRunning: (running, target) => `Discord está abierto desde ${running}, pero la versión que hay que parchear es `
+        + `${target}, que aún no ha arrancado. Cierra Discord del todo (Cmd+Q), ábrelo, espera a que cargue y repite. Si `
+        + `vuelve a salir esto, Discord no está pasando a ${target}: no se puede parchear hasta que lo haga.`,
+    unknownRunning: apps => `Discord está abierto, pero macOS no dice desde qué carpeta, y hay varias (${apps.join(", ")}): no `
+        + "sé si la versión que hay que parchear ya ha arrancado, y sin saberlo macOS podría darla por dañada. Cierra "
+        + "Discord del todo (Cmd+Q), ábrelo, espera un minuto a que borre la versión anterior y repite."
 };
 
 /**
@@ -113,26 +124,35 @@ function launcherResources() {
  * folder, which isn't the one running.
  */
 export const resources = () => ["app.asar", "_app.asar"].some(file => existsSync(join(RESOURCES, file))) ? RESOURCES : launcherResources();
-/** The executable of every running process. */
-const executables = () => output("ps", ["-axo", "comm="]).split("\n");
+/** The executable of each of the user's processes: its path, or only its name where macOS doesn't give the path. */
+const executables = () => output("ps", ["-xo", "comm="]).split("\n");
+/** One of Discord's helpers, listed by its name alone: `Discord Helper (Renderer)`, whole, cut or in parentheses. */
+const HELPER_WITHOUT_PATH = /^\(?Discord Helper/;
 /**
  * Why Discord can't be patched yet, or null. Gatekeeper scans an app the first time it starts and keeps the result for
  * that bundle: patched before that start, the scan finds its seal broken, and macOS calls the app damaged and won't
  * open it, even once restored; patched after, the pass it kept holds (seen with Discord 0.0.424 on 2026-11-26). So an
  * app-<version> folder of the launcher is patched only once Discord has run from it unpatched, or when it is patched
  * already, since a new loader changes nothing for Gatekeeper. This notes that run when it sees the app's helpers:
- * Discord's own code starts them, so the scan is over. The app in /Applications is patched as before the launcher,
+ * Discord's own code starts them, so the scan is over. Helpers without a path run from the only app-<version> folder
+ * there is; with more than one, nothing says from which. The app in /Applications is patched as before the launcher,
  * which Gatekeeper never rejected.
  */
 export function patchBlocked() {
     const dir = resources();
     if (!dir || dir === RESOURCES || existsSync(join(dir, "_app.asar"))) return null;
-    const helpers = join(dirname(dir), "Frameworks", "/");
-    if (executables().some(path => path.startsWith(helpers))) {
+    const apps = appFolders(DISCORD);
+    const running = executables();
+    const withoutPath = running.some(name => HELPER_WITHOUT_PATH.test(name));
+    if (running.some(path => path.startsWith(join(dirname(dir), "Frameworks", "/"))) || (withoutPath && apps.length === 1)) {
         mkdirSync(STATE, { recursive: true });
         writeFileSync(RAN_UNPATCHED, dir);
     }
-    return existsSync(RAN_UNPATCHED) && readFileSync(RAN_UNPATCHED, "utf8") === dir ? null : TEXT.notRun;
+    if (existsSync(RAN_UNPATCHED) && readFileSync(RAN_UNPATCHED, "utf8") === dir) return null;
+    const target = apps.find(app => dir.startsWith(join(DISCORD, app, "/")));
+    const other = apps.find(app => app !== target && running.some(path => path.startsWith(join(DISCORD, app, "/"))));
+    if (other) return TEXT.otherRunning(other, target);
+    return withoutPath ? TEXT.unknownRunning(apps) : TEXT.notRun;
 }
 /**
  * Whether Discord runs unpatched from an app-<version> folder, the newest or not: the updater can set up another one
@@ -186,18 +206,26 @@ export function runApply(/** @type {{ state: string, apply: () => void }} */ age
  * answer; null where this process can do the step itself. macOS takes what the helper's script runs for the helper. It
  * is started as an instance of its own, so a check that waits for the user doesn't hold it, and in the background, as
  * the check is hourly. When the question whether it has access (`access`) gets a no, the user is shown the helper and
- * the setting.
+ * the setting. Without an answer in `wait` ms it stops waiting. Whoever runs a command is told that it waits and, if
+ * so, that no answer came; an `unattended` step has no one to read either, and fails.
  * @param {Agent} agent
  * @param {string} step
- * @returns {import("./exec.mjs").Result | null}
+ * @param {{ wait: number, unattended: boolean }} options
+ * @returns {import("./exec.mjs").Answer | null}
  */
-export function handOver(agent, step) {
+export function handOver(agent, step, { wait, unattended }) {
     if (inHelper() || !accessBlocked()) return null;
     prepareHelper(agent);
     const file = join(agent.state, `helper-answer-${process.pid}.json`);
     rmSync(file, { force: true });
-    exec("open", ["-W", "-n", "-g", "--env", `${STEP}=${step}`, "--env", `${ANSWER}=${file}`, helperPath(agent.state)]);
-    if (!existsSync(file)) throw new Error(TEXT.noAnswer(agent.log));
+    if (!unattended) console.error(TEXT.asking(wait));
+    const { timedOut } = exec("open", ["-W", "-n", "-g", "--env", `${STEP}=${step}`, "--env", `${ANSWER}=${file}`, helperPath(agent.state)],
+        false, { timeout: wait });
+    if (!existsSync(file)) {
+        const stderr = timedOut ? TEXT.noAnswerYet(wait, agent.log) : TEXT.noAnswer(agent.log);
+        if (unattended) throw new Error(stderr);
+        return { ok: false, stdout: "", stderr };
+    }
     const answer = JSON.parse(readFileSync(file, "utf8"));
     rmSync(file);
     if (step !== "access" || answer.ok) return answer;
@@ -208,13 +236,15 @@ export function handOver(agent, step) {
 
 /**
  * In the helper, when it was started for a step: does it with `run` and leaves the answer; whether it was.
- * @param {(step: string) => import("./exec.mjs").Result} run
+ * @param {(step: import("../hand-over.mjs").Step) => import("./exec.mjs").Answer} run
  */
 export function serveStep(run) {
-    const step = process.env[STEP], file = process.env[ANSWER];
+    const step = /** @type {import("../hand-over.mjs").Step | undefined} */ (process.env[STEP]), file = process.env[ANSWER];
     if (!step || !file) return false;
     delete process.env[STEP]; // an `apply` the step runs is the patch, not this step again
-    writeFileSync(file, JSON.stringify(run(step)));
+    // Renamed into place, so whoever stops waiting right then never reads half an answer.
+    writeFileSync(`${file}.new`, JSON.stringify(run(step)));
+    renameSync(`${file}.new`, file);
     return true;
 }
 

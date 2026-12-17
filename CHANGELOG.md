@@ -5,6 +5,15 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- On macOS, `install` and `inject` could ask to restart Discord again and again though it had started: they now also
+  recognise it where macOS lists its processes without their path, and say so when Discord runs from a version other
+  than the one to patch.
+- On macOS 27, a command that waits for the helper app «Reparchear Discord (agent-chat-bridge)» could wait forever and
+  print nothing. It now says that it waits, stops after 5 minutes (15 for `check-discord`) and says what to do, and the
+  app writes to the log what each step did. The scheduled check no longer waits forever for `check-discord` either, nor
+  `install` for Claude Code.
+
 ## [0.6.0] - 2026-12-17
 
 Tested with Discord 0.0.428 for macOS, stable web client build 696846.

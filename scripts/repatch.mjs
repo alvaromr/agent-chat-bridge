@@ -18,7 +18,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { executableName, INSTALLED, STATE, unpack, UV, VERSION } from "./bundle.mjs";
 import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
-import { agent as scheduledAgent, handOver, LOG } from "./hand-over.mjs";
+import { agent as scheduledAgent, ANSWER_MARGIN_MS, handOver, LOG, stepWait, unattended as isUnattended } from "./hand-over.mjs";
 import { exec, output } from "./os/exec.mjs";
 import { system } from "./os/index.mjs";
 import { ANSWER_WAIT_MS, download, latestRelease } from "./release-feed.mjs";
@@ -77,6 +77,9 @@ const TEXT = {
         + (INSTALLED
             ? "Una versión nueva de agent-chat-bridge lo adaptará, y se te ofrecerá aquí."
             : `Mira ${LOG} y adapta mod/ (AGENTS.md, «When Discord updates»): cuando encaje, seguiré yo.`),
+    checkUnfinished: version => `Discord se ha actualizado a ${version} y ha perdido el parche, pero no he podido comprobar si `
+        + `encaja con su código: ${CLI} check-discord no ha terminado a tiempo. Lo intentaré otra vez en una hora. Mira ${LOG}.`,
+    stepUnfinished: (step, ms) => `${CLI} ${step} no ha terminado en ${Math.floor(ms / 60_000)} minutos, así que lo he parado. Mira ${LOG}.`,
     noAccess: "El sistema no deja leer la carpeta de Discord, así que no puedo volver a poner el parche cuando Discord se "
         + `actualice. Ejecuta ${CLI} inject en tu terminal: te dirá qué permiso falta.`,
     notStarted: version => `Discord ${version} no ha llegado a arrancar, así que no le he puesto el parche. Ábrelo: cuando haya `
@@ -114,7 +117,19 @@ const TEXT = {
 /** Runs pnpm the way this system runs it. */
 const pnpm = (/** @type {string[]} */ args) => exec(...system.pnpm(args));
 /** Runs a step that both have: the clone's pnpm script, or the executable's command of the same name. */
-const step = (/** @type {string[]} */ args, capture = false) => INSTALLED ? exec(process.execPath, args, capture) : exec(...system.pnpm(args), capture);
+function step(/** @type {string[]} */ args, capture = false, timeout = /** @type {number | undefined} */ (undefined)) {
+    const [command, words] = INSTALLED ? /** @type {[string, string[]]} */ ([process.execPath, args]) : system.pnpm(args);
+    return exec(command, words, capture, { timeout });
+}
+
+/** Why check-discord doesn't let Discord `version` be patched, with what the user reads, or null when the patch fits it. */
+function checkProblem(/** @type {string} */ version) {
+    const wait = stepWait("check-discord");
+    const { ok, timedOut } = step(["check-discord"], false, wait);
+    if (timedOut) console.log(`check-discord ended: not done in ${wait} ms`);
+    if (ok) return null;
+    return timedOut ? { reason: "check unfinished", text: TEXT.checkUnfinished(version) } : { reason: "check", text: TEXT.checkFailed(version) };
+}
 
 /** Whether the user chose `yes`. «Ahora no», or a dialog that couldn't show, is a no, and the log says which. */
 function ask(question, yes) {
@@ -208,10 +223,11 @@ async function repatch(stillRunning) {
     const keepClosed = !discordRunning();
     if (patchBlocked()) {
         if (!await startUnpatched(stillRunning)) return;
-        if (!step(["check-discord"]).ok) {
-            const version = discordVersion();
-            note(TOLD, `${version} check`); // told here, as the user waits for it, and not again by the next checks
-            alert(TEXT.checkFailed(version));
+        const version = discordVersion();
+        const problem = checkProblem(version);
+        if (problem) {
+            note(TOLD, `${version} ${problem.reason}`); // told here, as the user waits for it, and not again by the next checks
+            alert(problem.text);
             return;
         }
     }
@@ -285,8 +301,9 @@ async function checkPatch() {
         tellOnce(version, "dirty", TEXT.dirty(version));
         return;
     }
-    if (!step(["check-discord"]).ok) {
-        tellOnce(version, "check", TEXT.checkFailed(version));
+    const problem = checkProblem(version);
+    if (problem) {
+        tellOnce(version, problem.reason, problem.text);
         return;
     }
     // It may have been patched by hand, or opened, during the check, and patched while the question was open.
@@ -440,14 +457,33 @@ async function unattended(task) {
     }
 }
 
-/** What macOS's helper app does for the program that handed it a step (scripts/hand-over.mjs). */
-function helperStep(/** @type {string} */ name) {
-    if (name === "access") {
-        const blocked = accessBlocked();
-        return { ok: !blocked, stdout: "", stderr: blocked ?? "" };
-    }
-    // These write to the log as they go, for as long as the user takes to answer; the others answer whoever waits.
-    return name === "run" || name === "apply" ? step(["repatch", name]) : step([name], true);
+const log = (/** @type {string} */ text) => console.log(`${new Date().toISOString()} ${text}`);
+
+/**
+ * What macOS's helper app does for the program that handed it a step (scripts/hand-over.mjs). The unattended steps
+ * write to the log as they go; of the others, whose output is the answer, the log notes the start and how it ended, so
+ * that one that never answers leaves a trace.
+ * @param {import("./hand-over.mjs").Step} name
+ * @returns {import("./os/exec.mjs").Answer}
+ */
+function helperStep(name) {
+    const wait = stepWait(name) - ANSWER_MARGIN_MS;
+    if (isUnattended(name)) return step(["repatch", name], false, wait);
+    log(`${name}: started`);
+    const answer = name === "access" ? askAccess() : answered(name, wait);
+    log(answer.ok ? `${name}: done` : `${name}: failed\n${answer.stdout}${answer.stderr}`);
+    return answer;
+}
+
+function askAccess() {
+    const blocked = accessBlocked();
+    return { ok: !blocked, stdout: "", stderr: blocked ?? "" };
+}
+
+/** Runs a step for its answer, which says so when the step didn't end in `wait` ms. */
+function answered(/** @type {string} */ name, /** @type {number} */ wait) {
+    const { ok, stdout, stderr, timedOut } = step([name], true, wait);
+    return { ok, stdout, stderr: timedOut ? TEXT.stepUnfinished(name, wait) : stderr };
 }
 
 /** The command line: install, uninstall, run or apply. Exported for its test. */

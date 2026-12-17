@@ -72,7 +72,7 @@ test("smoke: on macOS, a program kept out of Discord's folder gets the helper ap
     mkdirSync(discord, { recursive: true });
     chmodSync(discord, 0); // denied, as macOS 27 does
     try {
-        const asked = spawnSync(process.execPath, script(`import { handOver } from ${darwin}; console.log(JSON.stringify(handOver(${JSON.stringify(agent)}, "inject")));`),
+        const asked = spawnSync(process.execPath, script(`import { handOver } from ${darwin}; console.log(JSON.stringify(handOver(${JSON.stringify(agent)}, "inject", { wait: 60_000, unattended: false })));`),
             { env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 60_000 });
         assert.deepEqual(JSON.parse(asked.stdout), { ok: true, stdout: "inject", stderr: "" }, asked.stderr);
     } finally {

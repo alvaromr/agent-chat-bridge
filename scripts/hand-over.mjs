@@ -21,14 +21,31 @@ export const agent = () => ({
     log: LOG
 });
 
+/** What the helper app does for another program. @typedef {"access" | "inject" | "uninject" | "check-discord" | "uninstall" | "run" | "apply"} Step */
+
+const MINUTE_MS = 60_000;
+/** The scheduled check's steps: no one waits for them at a terminal, and they tell the user what they need in dialogs. */
+export const unattended = (/** @type {Step} */ step) => step === "run" || step === "apply";
+/**
+ * How long a step gets. Most take seconds, but macOS may first ask the user something about the helper app.
+ * `check-discord` reads Discord's whole HTTP cache, which takes longer where macOS checks each file. The unattended
+ * ones wait for dialogs, which may stay open over a weekend.
+ */
+export function stepWait(/** @type {Step} */ step) {
+    if (unattended(step)) return 3 * 24 * 60 * MINUTE_MS;
+    return (step === "check-discord" ? 15 : 5) * MINUTE_MS;
+}
+/** How much earlier than whoever waits for it the helper app ends a step, so that its answer says what it was doing. */
+export const ANSWER_MARGIN_MS = 30_000;
+
 /**
  * Has the helper app do a step, where this process can't read Discord's folder, and repeats what it said: whether it
  * went well, with the exit code set if not, or null where this process has to do the step itself. `access` only asks
  * whether the helper can read the folder.
- * @param {"access" | "inject" | "uninject" | "check-discord" | "uninstall" | "run" | "apply"} step
+ * @param {Step} step
  */
 export function handOver(step) {
-    const answer = system.handOver(agent(), step);
+    const answer = system.handOver(agent(), step, { wait: stepWait(step), unattended: unattended(step) });
     if (!answer) return null;
     if (answer.stdout) console.log(answer.stdout.trimEnd());
     if (answer.stderr) console.error(answer.stderr.trimEnd());

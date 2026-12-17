@@ -81,9 +81,12 @@ test("exec: a command past its timeout is ended and fails saying so, rather than
     const { exec, output } = await import("../scripts/os/exec.mjs");
     machine.hung = "git";
     assert.deepEqual(exec("git", ["ls-remote"], true, { timeout: 1000 }),
-        { ok: false, stdout: "partial\n", stderr: "partial\ngit ended: no answer in 1000 ms\n" });
-    assert.deepEqual(exec("git", ["fetch"], false, { timeout: 1000 }), { ok: false, stdout: null, stderr: "git ended: no answer in 1000 ms\n" });
+        { ok: false, stdout: "partial\n", stderr: "partial\ngit ended: no answer in 1000 ms\n", timedOut: true });
+    assert.deepEqual(exec("git", ["fetch"], false, { timeout: 1000 }), { ok: false, stdout: null, stderr: "git ended: no answer in 1000 ms\n", timedOut: true });
     assert.throws(() => output("git", ["fetch"], 1000), { message: "git failed: partial\ngit ended: no answer in 1000 ms" });
+    assert.throws(() => output("git", ["status"]), { message: "git failed: partial\ngit ended: no answer in 60000 ms" }, "a read never waits forever");
+    machine.hung = null;
+    assert.equal(exec("git", ["fetch"], false, { timeout: 1000 }).timedOut, false);
 });
 
 test("win32: Discord's resources are the newest app folder's, by version, or none without one", async () => {

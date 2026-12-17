@@ -32,7 +32,7 @@ const fake = vi.hoisted(() => ({
     scheduled: true,
     /**
      * What `claude auth status --json` answers, and the environment it ran with.
-     * @type {{ status: number | null, stdout: string, stderr?: string, error?: Error, args?: string[], env?: object }}
+     * @type {{ status: number | null, stdout: string, stderr?: string, error?: Error, args?: string[], env?: object, timeout?: number }}
      */
     auth: { status: 0, stdout: "" }
 }));
@@ -52,7 +52,7 @@ vi.mock("../scripts/setup-dictation.mjs", async () => {
 vi.mock("node:child_process", () => ({
     spawnSync: (command, args, options) => {
         if (args[0] === "auth") {
-            Object.assign(fake.auth, { args: [command, ...args], env: options.env });
+            Object.assign(fake.auth, { args: [command, ...args], env: options.env, timeout: options.timeout });
             return fake.auth;
         }
         fake.steps.push([command, ...args, options.stdio].join(" "));
@@ -165,7 +165,10 @@ test("install: without Claude Code, or logged out, it says how to fix it and ins
         [{ status: 0, stdout: '{"loggedIn": false}', stderr: "" }, `${loggedOut}${retry}`],
         [{ status: 1, stdout: '{"loggedIn": true}', stderr: "" }, `${loggedOut}${retry}`],
         [{ status: 1, stdout: "", stderr: "error: unknown command 'auth'\n" }, `${loggedOut} (claude auth status: error: unknown command 'auth')${retry}`],
-        [{ status: null, stdout: "", error: new Error("spawnSync claude EACCES") }, `${loggedOut} (claude auth status: spawnSync claude EACCES)${retry}`]
+        [{ status: null, stdout: "", error: new Error("spawnSync claude EACCES") }, `${loggedOut} (claude auth status: spawnSync claude EACCES)${retry}`],
+        [{ status: null, stdout: "", error: Object.assign(new Error("spawnSync claude ETIMEDOUT"), { code: "ETIMEDOUT" }) },
+            `Claude Code (${claudeBin()}) no ha respondido en un minuto a claude auth status, así que no sé si tiene sesión iniciada. `
+            + "Abre claude, comprueba que responde y repite agent-chat-bridge install."]
     ];
     for (const [answer, said] of answers) {
         fake.auth = answer;
@@ -173,6 +176,7 @@ test("install: without Claude Code, or logged out, it says how to fix it and ins
         await cli(["install"]);
         assert.deepEqual([fake.steps, process.exitCode, err.mock.calls.at(-1)], [[], 1, [said]]);
     }
+    assert.equal(fake.auth.timeout, 60_000);
 });
 
 test("install and uninstall: with Discord's folder blocked they say why and change nothing", async () => {

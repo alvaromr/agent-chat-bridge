@@ -105,7 +105,9 @@ Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
 - On macOS the patch needs the App Management permission (Requirements), and the scheduled re-patch runs in a helper
   app, «Reparchear Discord (agent-chat-bridge)», that needs it too: the install shows it in the Finder and opens that
   setting, where you drag it in and turn it on. On macOS 27 that app does everything that touches Discord's folder:
-  the patch, `check-discord`, `uninstall` and the hourly check. Its permissions cover whatever its script in the app
+  the patch, `check-discord`, `uninstall` and the hourly check. The command says that it waits for that app, and for
+  how long at most: 5 minutes, or 15 for `check-discord`. What each step did is in
+  `~/Library/Logs/agent-chat-bridge-repatch.log`. Its permissions cover whatever its script in the app
   folder runs (`docs/decisions/helper-holds-the-permissions.md`): after an uninstall, remove it from both lists.
 
 After a Discord update, the patch is gone, and the scheduled check puts it back, once the new Discord passes

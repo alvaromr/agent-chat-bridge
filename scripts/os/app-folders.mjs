@@ -4,7 +4,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { newest } from "../versions.mjs";
+import { newest, versionOf } from "../versions.mjs";
+
+/** The names of the app folders in `discord`. */
+export const appFolders = (/** @type {string} */ discord) => readdirSync(discord).filter(name => versionOf(name, "app-"));
 
 /** The newest app folder in `discord`, or null when there is none. */
 export function newestApp(discord) {

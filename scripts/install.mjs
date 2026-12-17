@@ -14,6 +14,8 @@ const SKILL = join(homedir(), ".claude", "skills", "agent-chat-bridge");
 /** Dictation's worker, unpacked, and the model `install --dictation` downloads, Dictation's default. */
 const WORKER = join(STATE, "dictation", "worker");
 const MODEL = "mlx-community/whisper-large-v3-turbo";
+/** How long Claude Code gets to say whether it is logged in. */
+const CLAUDE_WAIT_MS = 60_000;
 
 /** What the person installing reads. */
 const TEXT = {
@@ -28,6 +30,8 @@ const TEXT = {
         + "y repite agent-chat-bridge install.",
     loggedOut: (/** @type {string} */ bin, /** @type {string} */ said) => `Claude Code (${bin}) no tiene sesión iniciada`
         + `${said ? ` (claude auth status: ${said})` : ""}. Abre claude, entra con /login y repite agent-chat-bridge install.`,
+    claudeSilent: (/** @type {string} */ bin) => `Claude Code (${bin}) no ha respondido en un minuto a claude auth status, así `
+        + "que no sé si tiene sesión iniciada. Abre claude, comprueba que responde y repite agent-chat-bridge install.",
     installed: `agent-chat-bridge ${VERSION} instalado. La skill de Claude Code está en ${SKILL}. Abre Discord para usarlo.`,
     uninstalled: binary => `agent-chat-bridge desinstalado; tus ajustes siguen en ${STATE}. Para terminar, borra ${binary}.`
 };
@@ -83,9 +87,12 @@ async function claudeReady() {
         process.exitCode = 1;
         return false;
     }
-    const status = spawnSync(claude.bin, ["auth", "status", "--json"], { env: claude.env, encoding: "utf8" });
+    const status = spawnSync(claude.bin, ["auth", "status", "--json"], { env: claude.env, encoding: "utf8", timeout: CLAUDE_WAIT_MS });
     if (status.status === 0 && /"loggedIn":\s*true/.test(status.stdout)) return true;
-    console.error(TEXT.loggedOut(claude.bin, (status.stderr ?? "").trim() || (status.error?.message ?? "")));
+    const silent = /** @type {NodeJS.ErrnoException | undefined} */ (status.error)?.code === "ETIMEDOUT";
+    console.error(silent
+        ? TEXT.claudeSilent(claude.bin)
+        : TEXT.loggedOut(claude.bin, (status.stderr ?? "").trim() || (status.error?.message ?? "")));
     process.exitCode = 1;
     return false;
 }

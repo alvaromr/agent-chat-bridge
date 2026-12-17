@@ -64,7 +64,11 @@ const fresh = () => ({
     /** The error code of reading Discord's data folder, as macOS 27 answers an app the user hasn't allowed. */
     unreadable: "",
     /** What the helper app answers to the step it is started for, or null when it ends without an answer. */
-    helper: null
+    helper: null,
+    /** Whether the helper app never ends, and whether check-discord doesn't; and how long each was waited for. */
+    silentHelper: false,
+    slowCheck: false,
+    timeouts: []
 });
 
 vi.mock("node:os", async original => ({ ...(/** @type {any} */ (await original())), homedir: () => machine.home, userInfo: () => ({ uid: 501 }) }));
@@ -154,6 +158,10 @@ vi.mock("node:child_process", async () => {
             if (command === machine.missing) return { error: new Error(`spawnSync ${command} ENOENT`), status: null };
             const answer = (ok, stdout = "", stderr = "") => ({ status: ok ? 0 : 1, stdout: options.stdio === "pipe" ? stdout : null, stderr: options.stdio === "pipe" ? stderr : null });
             const line = args.join(" ");
+            if (args[0] === "-W" || command === "pnpm") machine.timeouts.push(options.timeout);
+            if ((args[0] === "-W" && machine.silentHelper) || (line === "check-discord" && machine.slowCheck)) {
+                return { ...answer(false, "first check passed\n"), error: Object.assign(new Error(`spawnSync ${command} ETIMEDOUT`), { code: "ETIMEDOUT" }), status: null };
+            }
             if (command === "git") return git(args, answer, options);
             if (line === "check-discord") machine.onCheck();
             if (command === "pnpm") return answer({ "check-discord": machine.check, build: machine.build, inject: machine.inject, "install --frozen-lockfile": machine.install, bootstrap: machine.setup }[line]);
@@ -279,7 +287,7 @@ const started = version => [executable(version), join(DISCORD(), `app-${version}
 const NOT_RUN = "Esta versión de Discord aún no ha arrancado sin parche, y si la parcheo ahora macOS la dará por dañada y no "
     + "la dejará abrir. Abre Discord (si ya está abierto, ciérralo y vuelve a abrirlo), espera a que cargue y repite: te "
     + "pedirá que lo cierres.";
-const PS = "ps -axo comm=";
+const PS = "ps -xo comm=";
 
 test("discord-app: the app in /Applications can be patched at once, without looking at what runs", async () => {
     const app = await import("../scripts/discord-app.mjs");
@@ -292,8 +300,8 @@ test("discord-app: the app in /Applications can be patched at once, without look
 test("discord-app: under the launcher, a version is patched only once Discord has run from it unpatched, which it notes", async () => {
     launcher("0.0.424");
     const app = await import("../scripts/discord-app.mjs");
-    machine.processes = [executable("0.0.423"), "/usr/sbin/cfprefsd"];
-    assert.equal(app.patchBlocked(), NOT_RUN, "still running the previous version");
+    machine.processes = ["/usr/sbin/cfprefsd"];
+    assert.equal(app.patchBlocked(), NOT_RUN, "Discord is closed");
     assert.equal(existsSync(RAN_UNPATCHED()), false);
     machine.processes = [executable("0.0.424")];
     assert.equal(app.patchBlocked(), NOT_RUN, "started, but Gatekeeper may still be scanning it");
@@ -305,6 +313,34 @@ test("discord-app: under the launcher, a version is patched only once Discord ha
     launcher("0.0.425");
     assert.equal(app.patchBlocked(), NOT_RUN, "the next version hasn't run");
     assert.deepEqual(machine.runs, Array(5).fill(PS));
+});
+
+test("discord-app: under the launcher, a Discord running from another version is named, with the one that has to start", async () => {
+    launcher("0.0.424", "0.0.425");
+    machine.processes = started("0.0.424");
+    const { patchBlocked } = await import("../scripts/discord-app.mjs");
+    assert.equal(patchBlocked(), "Discord está abierto desde app-0.0.424, pero la versión que hay que parchear es app-0.0.425, que aún no ha "
+        + "arrancado. Cierra Discord del todo (Cmd+Q), ábrelo, espera a que cargue y repite. Si vuelve a salir esto, Discord no está pasando a "
+        + "app-0.0.425: no se puede parchear hasta que lo haga.");
+    assert.equal(existsSync(RAN_UNPATCHED()), false);
+});
+
+test("discord-app: under the launcher, helpers listed without their path ran from the only version there is, and with several the user is told so", async () => {
+    const { patchBlocked } = await import("../scripts/discord-app.mjs");
+    launcher("0.0.424");
+    machine.processes = ["(Discord)", "My Discord Helper"];
+    assert.equal(patchBlocked(), NOT_RUN, "no helper of Discord's yet, so Gatekeeper may still be scanning it");
+    for (const name of ["Discord Helper (Renderer)", "(Discord Helper ()"]) {
+        machine.processes = ["(Discord)", name];
+        assert.equal(patchBlocked(), null, name);
+        assert.equal(readFileSync(RAN_UNPATCHED(), "utf8"), appResources("0.0.424"));
+        rmSync(RAN_UNPATCHED());
+    }
+    launcher("0.0.425");
+    assert.equal(patchBlocked(), "Discord está abierto, pero macOS no dice desde qué carpeta, y hay varias (app-0.0.424, app-0.0.425): no sé si "
+        + "la versión que hay que parchear ya ha arrancado, y sin saberlo macOS podría darla por dañada. Cierra Discord del todo (Cmd+Q), "
+        + "ábrelo, espera un minuto a que borre la versión anterior y repite.");
+    assert.equal(existsSync(RAN_UNPATCHED()), false);
 });
 
 test("discord-app: under the launcher, a version patched already can be patched again: a new loader changes nothing for Gatekeeper", async () => {
@@ -335,6 +371,8 @@ const NEEDS_HELPER = () => state("needs-helper");
 const ANSWER = () => state(`helper-answer-${process.pid}.json`);
 /** How the helper app is started for a step: an instance of its own, in the background, waited for. */
 const handOver = step => `open -W -n -g --env AGENT_CHAT_BRIDGE_STEP=${step} --env AGENT_CHAT_BRIDGE_ANSWER=${ANSWER()} ${HELPER()}`;
+/** What whoever runs a command reads while the helper app does its step. */
+const ASKING = [`Se lo pido a «${NAME}» y espero su respuesta, 5 minutos como mucho.`];
 /** Makes this process one the helper app started for a step. */
 const insideHelper = () => void vi.stubEnv("AGENT_CHAT_BRIDGE_ANSWER", ANSWER());
 const throwingExit = () => void vi.spyOn(process, "exit").mockImplementation(code => {
@@ -381,12 +419,30 @@ test("inject: with Discord's folder blocked, the helper app patches and restores
     patch("install");
     assert.deepEqual(machine.runs, [...BUILD_HELPER(), handOver("inject")]);
     assert.match(readFileSync(APPLY(), "utf8"), / 'apply' >> /);
-    assert.deepEqual([logged.mock.calls, errors.mock.calls, process.exitCode], [[["Discord parcheado"]], [], undefined]);
+    assert.deepEqual([logged.mock.calls, errors.mock.calls, process.exitCode], [[["Discord parcheado"]], [ASKING], undefined]);
     assert.equal(existsSync(ANSWER()), false, "an answer is read once");
     Object.assign(machine, { runs: [], helper: { ok: false, stdout: "", stderr: "Cierra Discord antes.\n" } });
     assert.throws(() => patch("uninstall"), { message: "exit 1" });
     assert.equal(machine.runs.at(-1), handOver("uninject"));
-    assert.deepEqual([logged.mock.calls.length, errors.mock.calls], [1, [["Cierra Discord antes."]]]);
+    assert.deepEqual([logged.mock.calls.length, errors.mock.calls], [1, [ASKING, ASKING, ["Cierra Discord antes."]]]);
+});
+
+test("hand over: a helper app that doesn't answer is waited for so long and no more, and the user reads why and where to look", async () => {
+    launcher("0.0.424");
+    machine.unreadable = "EPERM";
+    const { handOver: hand } = await import("../scripts/hand-over.mjs");
+    assert.equal(hand("access"), false, "it ended without an answer");
+    assert.deepEqual(errors.mock.calls, [ASKING, [`«${NAME}» no ha podido terminar. Mira ${LOG()}.`]]);
+    assert.equal(process.exitCode, 1);
+    assert.equal(machine.runs.at(-1), handOver("access"), "no setting is opened: nothing says a permission is missing");
+    machine.silentHelper = true;
+    assert.equal(hand("check-discord"), false);
+    assert.deepEqual(errors.mock.calls.slice(2), [[`Se lo pido a «${NAME}» y espero su respuesta, 15 minutos como mucho.`],
+        [`«${NAME}» no ha respondido en 15 minutos, así que dejo de esperar. Si macOS te pregunta algo sobre esa app, permítelo y repite. Si no, `
+            + `mira ${LOG()}: dice qué estaba haciendo.`]]);
+    assert.throws(() => hand("run"), { message: new RegExp(`^«${NAME.replace(/[()]/g, "\\$&")}» no ha respondido en 4320 minutos`) },
+        "no one reads what the scheduled check says: it fails, and a dialog tells");
+    assert.deepEqual(machine.timeouts.slice(-3), [300_000, 900_000, 259_200_000]);
 });
 
 test("os: without App Management, the app told to the user is the one that tried: the helper in its steps, else the terminal", async () => {
@@ -404,14 +460,14 @@ test("hand over: when the helper app can't read the folder, install's question s
     assert.equal(hand("access"), false);
     assert.deepEqual(machine.runs.slice(-3), [handOver("access"), `open -R ${HELPER()}`,
         "open x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"]);
-    assert.deepEqual(errors.mock.calls, [[`${NO_ACCESS()}\nTe he abierto ese ajuste. Antes de repetir, arrastra también «${NAME}», que te he `
+    assert.deepEqual(errors.mock.calls, [ASKING, [`${NO_ACCESS()}\nTe he abierto ese ajuste. Antes de repetir, arrastra también «${NAME}», que te he `
         + "mostrado en el Finder, a Gestión de las apps, en la misma pantalla de Privacidad y seguridad, y actívala: sin ese permiso, macOS no "
         + "la deja parchear Discord."]]);
     assert.equal(process.exitCode, 1);
     Object.assign(machine, { runs: [], helper: { ok: true, stdout: "", stderr: "" } });
     assert.equal(hand("access"), true);
     assert.equal(machine.runs.at(-1), handOver("access"), "allowed, there is nothing to show");
-    assert.deepEqual([logged.mock.calls.length, errors.mock.calls.length], [0, 1], "nor to say");
+    assert.deepEqual([logged.mock.calls.length, errors.mock.calls.slice(2)], [0, [ASKING]], "nor to say");
 });
 
 test("hand over: where the folder can be read, and inside the helper app, each process does its own work", async () => {
@@ -477,7 +533,13 @@ async function serve(step) {
     return JSON.parse(readFileSync(ANSWER(), "utf8"));
 }
 
-test("repatch: the helper app runs the step it is started for, and leaves its answer", async () => {
+/** What the helper app has written to the log, without the time each line starts with. */
+const logSteps = () => logged.mock.calls.map(([line]) => {
+    assert.match(line, /^\d{4}-\d\d-\d\dT[\d:.]+Z /);
+    return line.slice(line.indexOf(" ") + 1);
+});
+
+test("repatch: the helper app runs the step it is started for, and leaves its answer and a trace in the log", async () => {
     launcher("0.0.424");
     machine.check = false;
     /** @type {[string, boolean][]} */
@@ -486,14 +548,44 @@ test("repatch: the helper app runs the step it is started for, and leaves its an
         assert.deepEqual(await serve(step), { ok, stdout: "", stderr: "" }, "what it says is for whoever handed it over");
         assert.deepEqual(machine.runs, [`pnpm ${step}`]);
     }
+    assert.deepEqual(logSteps(), ["inject: started", "inject: done", "check-discord: started", "check-discord: failed\n"]);
     for (const step of ["run", "apply"]) {
         assert.equal((await serve(step)).stdout, null, "what the check says goes to the log as it runs");
         assert.deepEqual(machine.runs, [`pnpm repatch ${step}`]);
     }
+    assert.equal(logged.mock.calls.length, 4, "nothing of its own there");
     assert.deepEqual(await serve("access"), { ok: true, stdout: "", stderr: "" });
     machine.unreadable = "EPERM";
     assert.deepEqual(await serve("access"), { ok: false, stdout: "", stderr: NO_ACCESS() });
     assert.deepEqual(machine.runs, []);
+    assert.deepEqual(logSteps().slice(4), ["access: started", "access: done", "access: started", `access: failed\n${NO_ACCESS()}`]);
+    assert.deepEqual(readdirSync(dirname(ANSWER())).filter(name => name.endsWith(".new")), [], "the answer appears whole, at once");
+});
+
+test("repatch: a step that doesn't end in time is ended by the helper app, which answers so before whoever waits gives up", async () => {
+    launcher("0.0.424");
+    machine.slowCheck = true;
+    const unfinished = `pnpm check-discord no ha terminado en 14 minutos, así que lo he parado. Mira ${LOG()}.`;
+    assert.deepEqual(await serve("check-discord"), { ok: false, stdout: "first check passed\n", stderr: unfinished });
+    assert.deepEqual(logSteps(), ["check-discord: started", `check-discord: failed\nfirst check passed\n${unfinished}`]);
+    await serve("run");
+    assert.deepEqual(machine.timeouts.slice(-2), [870_000, 259_170_000]);
+});
+
+test("repatch: a check that doesn't end in time isn't told as a patch that no longer fits, and is told once", async () => {
+    machine.slowCheck = true;
+    for (const told of [[failure("Discord se ha actualizado a 0.0.422 y ha perdido el parche, pero no he podido comprobar si encaja con su código: "
+        + `pnpm check-discord no ha terminado a tiempo. Lo intentaré otra vez en una hora. Mira ${LOG()}.`)], []]) {
+        machine.runs = [];
+        vi.resetModules();
+        await main("run");
+        assert.deepEqual(machine.runs, ["git status --porcelain", "pnpm check-discord", ...told, DESCRIBE]);
+        assert.deepEqual(logged.mock.calls.at(-1), ["check-discord ended: not done in 900000 ms"]);
+    }
+    Object.assign(machine, { slowCheck: false, check: false, runs: [] });
+    vi.resetModules();
+    await main("run");
+    assert.ok(machine.runs.includes(NO_FIT("0.0.422")), "that it doesn't fit is news");
 });
 
 test("repatch: inside the helper app, the check patches Discord itself, without starting the app again", async () => {
