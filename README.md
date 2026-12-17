@@ -118,7 +118,7 @@ keep the classic one. On a yes, Discord opens in the classic app from then on, e
 it is open in Phoenix when the check finds it, the check asks before it restarts it. On a no, nothing is patched and
 Phoenix stays. `agent-chat-bridge keep-classic` says what you chose, and `keep-classic on` or `off` changes it; Discord's
 own button to switch to Phoenix, where it shows, still works, and counts as a no. This holds only while Discord keeps
-the classic app working.
+the classic app working, and isn't confirmed yet with an account Discord has moved.
 
 After a Discord update, the patch is gone, and the scheduled check puts it back, once the new Discord passes
 `agent-chat-bridge check-discord`. With Discord open, one dialog asks first, because it quits Discord and reopens it,
