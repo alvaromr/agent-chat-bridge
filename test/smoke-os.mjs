@@ -3,7 +3,8 @@
 // command, on macOS the helper app that does the steps of a program kept out of Discord's folder, and on Windows the
 // notice that goes by itself, the scheduled task and the PowerShell script it runs, and the sign-in Run value with its
 // script, the fallback where scheduled tasks are blocked. Run with `pnpm smoke-os`, and by CI on Windows and Linux
-// (.github/workflows/ci.yml), the systems no one runs it on by hand (docs/decisions/linux-untested.md). It serves no Discord data: the socket answers an empty list.
+// (.github/workflows/ci.yml), the systems no one runs it on by hand (docs/decisions/linux-untested.md). It serves no
+// Discord data: the socket answers an empty list.
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -27,7 +28,8 @@ const CI = Boolean(process.env.CI);
 
 test("smoke: the CLI sends its request to the app's socket and prints the answer", async () => {
     // A home of its own, so a running Discord's socket is never touched; a pipe has no folder and is named by the user.
-    const home = mkdtempSync(join(tmpdir(), "smoke-os-"));
+    // In /tmp, because macOS's own temporary folder leaves the socket a path longer than the system allows, 103 bytes.
+    const home = mkdtempSync(join(isPipe(process.platform) ? tmpdir() : "/tmp", "smoke-os-"));
     const env = { ...process.env, HOME: home, APPDATA: join(home, "AppData", "Roaming"), XDG_CONFIG_HOME: "" };
     const path = socketPath(process.platform, appDataDir(process.platform, env, home), userInfo().username);
     if (!isPipe(process.platform)) mkdirSync(dirname(path), { recursive: true });
