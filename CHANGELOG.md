@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
+Tested with Discord 0.0.428 for macOS, stable web client build 696846.
+
 ### Added
 - Support for macOS 27, new and not yet confirmed on a Mac with macOS 27. That system lets the user open Discord's
   folder only to an app, never to a command, so the helper app «Reparchear Discord (agent-chat-bridge)» does all that

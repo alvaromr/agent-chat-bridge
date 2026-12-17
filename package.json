@@ -1,6 +1,6 @@
 {
   "name": "agent-chat-bridge",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "packageManager": "pnpm@12.29.0",
