@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+Tested with Discord 0.0.428 for macOS, stable web client build 696846.
+
 ### Added
 - Discord is moving accounts to Phoenix, its new native app, where the plugins can't work. If it chose Phoenix for
   yours, `install`, `inject` and the scheduled check now ask once whether to keep the classic Discord. On a yes it opens
