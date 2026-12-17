@@ -8,9 +8,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 
+import { startClassic as launcherStartClassic, startsPhoenix as launcherStartsPhoenix } from "../../mod/src/launcherSettings.mts";
 import { APP_NAME } from "../../mod/src/name.mts";
 import { REPO, STATE } from "../bundle.mjs";
-import { appFolders, newestApp, startsPhoenix } from "./app-folders.mjs";
+import { appFolders, newestApp } from "./app-folders.mjs";
 import { exec, output } from "./exec.mjs";
 import { claudeInstall, redirected, running, schedulerHint, shellScript, shellWord } from "./posix.mjs";
 
@@ -129,12 +130,12 @@ export const resources = () => ["app.asar", "_app.asar"].some(file => existsSync
 const executables = () => output("ps", ["-xo", "comm="]).split("\n");
 /** One of Discord's helpers, listed by its name alone: `Discord Helper (Renderer)`, whole, cut or in parentheses. */
 const HELPER_WITHOUT_PATH = /^\(?Discord Helper/;
-/**
- * Whether Discord is Phoenix: the launcher starts it, or it is what runs. Never with the whole app in /Applications,
- * which came before the launcher.
- */
-export const usesPhoenix = () => resources() !== RESOURCES
-    && (startsPhoenix(DISCORD) || executables().some(path => path.startsWith(join(DISCORD, "phoenix-"))));
+/** Whether the launcher starts Phoenix: never with the whole app in /Applications, which came before the launcher. */
+export const startsPhoenix = () => resources() !== RESOURCES && launcherStartsPhoenix(DISCORD);
+/** Has it start the app patched here. */
+export const startClassic = () => launcherStartClassic(DISCORD);
+/** Whether what runs now is Phoenix. */
+export const phoenixRunning = () => executables().some(path => path.startsWith(join(DISCORD, "phoenix-")));
 /**
  * Why Discord can't be patched yet, or null. Gatekeeper scans an app the first time it starts and keeps the result for
  * that bundle: patched before that start, the scan finds its seal broken, and macOS calls the app damaged and won't

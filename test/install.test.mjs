@@ -268,11 +268,14 @@ test("uninstall: takes the patch, the check, the skill and the files away, in th
     asExecutable();
     await cli(["install"]);
     writeFileSync(join(state(), "settings.json"), "{}");
+    await cli(["keep-classic", "on"]);
+    assert.equal(existsSync(join(state(), "keep-classic")), true);
     fake.steps = [];
     await cli(["uninstall"]);
     assert.deepEqual(fake.steps, ["patch uninstall", "repatch uninstall"], "a patch that can't be removed stops it with all in place");
     assert.deepEqual([skill(), join(state(), "mod"), join(state(), "skills")].filter(existsSync), []);
     assert.equal(existsSync(join(state(), "settings.json")), true);
+    assert.equal(existsSync(join(state(), "keep-classic")), false, "the classic Discord was kept for the plugins");
     assert.deepEqual(out.mock.calls.at(-1), [`agent-chat-bridge desinstalado; tus ajustes siguen en ${state()}. Para terminar, borra ${process.execPath}.`]);
     fake.patched = false;
     fake.steps = [];
@@ -298,11 +301,21 @@ test("the steps: inject and uninject patch, check-discord runs both checks, repa
     assert.deepEqual(fake.steps, ["patch install", "patch uninstall", "check code", "check css", "repatch run"]);
 });
 
+test("keep-classic: passes its word on, and needs no access to Discord's folder", async () => {
+    fake.blocked = "sin acceso";
+    await cli(["keep-classic", "off"]);
+    assert.equal(readFileSync(join(state(), "keep-classic"), "utf8"), "no");
+    await cli(["keep-classic"]);
+    assert.match(out.mock.calls.at(-1)?.[0], /^agent-chat-bridge deja que Discord elija/);
+    assert.deepEqual([fake.steps, process.exitCode], [[], undefined]);
+});
+
 test("--version prints the version, and the help lists the CLI's own commands after Discord's", async () => {
     await cli(["--version"]);
     assert.deepEqual(out.mock.calls, [[pkg.version]]);
     const { buildRequest } = await import("../scripts/agent-chat-bridge.mjs");
     const help = /** @type {{ help: string }} */ (buildRequest([])).help;
     assert.match(help, /\nInstalación y parche:\n {2}install {7}instala el parche/);
+    assert.match(help, /\n {2}keep-classic {2}on o off: si Discord elige para tu cuenta Phoenix, su app nueva, donde los plugins no funcionan, mantener el Discord clásico o no; sin nada, dice qué elegiste\n/);
     assert.match(help, /\n {2}repatch {7}la comprobación programada.*\n {2}--version {5}muestra la versión$/);
 });

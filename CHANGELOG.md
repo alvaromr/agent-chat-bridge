@@ -5,10 +5,14 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Added
+- Discord is moving accounts to Phoenix, its new native app, where the plugins can't work. If it chose Phoenix for
+  yours, `install`, `inject` and the scheduled check now ask once whether to keep the classic Discord. On a yes it opens
+  in the classic one from then on, even if Discord chooses Phoenix again; on a no nothing is patched and Phoenix stays.
+  Discord's own button to switch to Phoenix still works.
+- `agent-chat-bridge keep-classic` says what you chose, and `keep-classic on` or `off` changes it.
+
 ### Changed
-- With Phoenix, Discord's new native app, `install` and `inject` patch nothing and say why, and how to go back to the
-  usual Discord: the plugins can't work in Phoenix. The scheduled check says it once, and patches Discord by itself after
-  you go back.
 - `check-discord` is several times faster: it opens only the files it needs from Discord's cache, instead of all of them
   three times.
 

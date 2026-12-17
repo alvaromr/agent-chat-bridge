@@ -6,10 +6,11 @@ import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 
+import { startClassic as launcherStartClassic, startsPhoenix as launcherStartsPhoenix } from "../../mod/src/launcherSettings.mts";
 import { APP_NAME } from "../../mod/src/name.mts";
 import { appDataDir } from "../../mod/src/platform.mts";
 import { REPO } from "../bundle.mjs";
-import { newestResources, startsPhoenix } from "./app-folders.mjs";
+import { newestResources } from "./app-folders.mjs";
 import { exec } from "./exec.mjs";
 
 const LOCAL = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
@@ -32,7 +33,11 @@ const TEXT = {
 };
 
 export const resources = () => newestResources(DISCORD);
-export const usesPhoenix = () => startsPhoenix(DISCORD);
+/** Whether Discord's launcher starts Phoenix, and to have it start the app patched here. */
+export const startsPhoenix = () => launcherStartsPhoenix(DISCORD);
+export const startClassic = () => launcherStartClassic(DISCORD);
+/** Not told: no Phoenix has been seen on Windows, so nothing says how its process is listed. */
+export const phoenixRunning = () => false;
 
 /**
  * How Claude Code's native installer runs, as the user reads it. It refuses a 32-bit PowerShell, which some terminals

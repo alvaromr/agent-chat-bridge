@@ -6,8 +6,9 @@ import { dirname } from "path";
 
 import { asar } from "./asar.mjs";
 import { INSTALLED, modMain } from "./bundle.mjs";
-import { accessBlocked, asar as asarPath, discordRunning, original, patchBlocked, phoenixBlocked, resources } from "./discord-app.mjs";
+import { accessBlocked, asar as asarPath, discordRunning, original, patchBlocked, resources } from "./discord-app.mjs";
 import { handOver } from "./hand-over.mjs";
+import { keepClassic } from "./keep-classic.mjs";
 import { system } from "./os/index.mjs";
 
 // A loader is a few hundred bytes; Discord's own app.asar is megabytes.
@@ -17,7 +18,8 @@ const LOADER_MAX_BYTES = 4096;
 const TEXT = {
     usage: INSTALLED ? "Uso: agent-chat-bridge inject|uninject" : "Uso: node scripts/inject.mjs install|uninstall",
     running: "Cierra Discord antes.",
-    afterPhoenix: "Cuando Discord se haya reiniciado y cargado, repite.",
+    phoenix: "No se ha parcheado nada: Discord se abre en Phoenix, su app nueva, y los plugins no funcionan en ella. Para mantener el "
+        + "Discord clásico, repite y elige «Mantener el clásico» en la ventana que sale.",
     noBuild: INSTALLED ? "Falta el parche: ejecuta agent-chat-bridge install." : "Falta mod/dist/main.js: ejecuta pnpm build.",
     strangeAsar: "Hay _app.asar y un app.asar que no es un cargador; revisa la carpeta resources de Discord a mano.",
     notLoader: "app.asar no es un cargador; revisa la carpeta resources de Discord a mano.",
@@ -65,13 +67,14 @@ export function patch(command) {
     const handed = handOver(command === "install" ? "inject" : "uninject");
     if (handed) return;
     if (handed === false) process.exit(1); // the helper app has said why
-    // Before the check of a running Discord: seeing it run from the app to patch is what lets the next try patch it.
-    const phoenix = accessBlocked() || command === "uninstall" ? null : phoenixBlocked();
-    if (phoenix) fail(`${phoenix} ${TEXT.afterPhoenix}`);
-    const blocked = accessBlocked() ?? (command === "install" ? patchBlocked() : null);
-    if (blocked) fail(blocked);
-    if (discordRunning()) fail(TEXT.running);
+    const denied = accessBlocked();
+    if (denied) fail(denied);
     try {
+        if (command === "install" && keepClassic({ again: true }).result === "declined") fail(TEXT.phoenix);
+        // Before the check of a running Discord: seeing it run from the app to patch is what lets the next try patch it.
+        const blocked = command === "install" ? patchBlocked() : null;
+        if (blocked) fail(blocked);
+        if (discordRunning()) fail(TEXT.running);
         (command === "install" ? install : uninstall)(asarPath(), original());
     } catch (err) {
         const code = /** @type {NodeJS.ErrnoException} */ (err).code;

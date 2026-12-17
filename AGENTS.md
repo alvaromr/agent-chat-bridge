@@ -35,6 +35,9 @@ No new code reaches Discord without a review first (see «Review»). When in dou
     that all of `mod/` and the plugins write through (`log.ts`, enforced by the lint), and the Discord pieces they use
     (`discord.ts`) with their types (`discordTypes.ts`). The CLI's request handling uses the same pieces; `mod/`
     imports nothing from `plugins/` but the registration, `run.ts` and `plugins/dictation/main.ts`.
+  - `mod/src/keepClassic.ts` and `mod/src/renderer/keepClassic.ts`: keep Discord from moving the user to Phoenix («When
+    Discord updates»), with `launcherSettings.mts`, which app Discord's launcher starts, and `classicChoice.mts`, the
+    user's answer; `scripts/` shares both.
   - `mod/src/electron.d.ts`: types of the Electron APIs `mod/` calls.
   - Settings: where they live and what happens to a file that can't be read are in the README («Use»). The file is
     keyed by plugin name and holds only the values that differ from the default; if an unreadable file can't be
@@ -66,10 +69,10 @@ No new code reaches Discord without a review first (see «Review»). When in dou
 - `scripts/bundle.mjs`: whether this runs from a clone or as the release's single executable (a Node single
   executable application), and where the files are: the clone's, or the ones the executable carries, unpacked into
   the app's folder as laid out in the repo. `scripts/install.mjs` holds the CLI's own commands: `install` and
-  `uninstall` in the executable, and `inject`, `uninject`, `check-discord` and `repatch`, the pnpm scripts' steps,
-  which the scheduled re-patch calls the executable for. The executable updates from GitHub's releases
-  (`scripts/release-feed.mjs`), checking each new executable's ed25519 signature against `scripts/release-key.mjs`
-  (rule 2). `scripts/build-executable.mjs` builds the executables
+  `uninstall` in the executable, `inject`, `uninject`, `check-discord` and `repatch`, the pnpm scripts' steps,
+  which the scheduled re-patch calls the executable for, and `keep-classic` (`scripts/keep-classic.mjs`). The
+  executable updates from GitHub's releases (`scripts/release-feed.mjs`), checking each new executable's ed25519
+  signature against `scripts/release-key.mjs` (rule 2). `scripts/build-executable.mjs` builds the executables
   (`pnpm build-executable`) from `scripts/executable.mjs`, on Node's official binaries, pinned by their SHA-256.
 - `test/` and `dictation/test/`: the `*.test.mjs` files (Vitest, `vitest.config.mjs`) test all of `mod/`, `plugins/`
   and `dictation/src/`, and the CLI, without Discord and without network (`test/setup.mjs` refuses every
@@ -151,7 +154,8 @@ Defined in `package.json`.
 
 ## Rules
 1. **As close to Discord as possible**: `mod/` contains only what the own plugins use: no themes, custom CSS or
-   features of its own.
+   features of its own. The one exception: it keeps the classic Discord, the one the plugins work in, if the user said
+   yes (`docs/decisions/keep-classic-discord.md`).
 2. **No updaters but this repo's releases**: `mod/` changes only through this repo. In a clone, by its commits; in
    the release's executable, by a release whose executable for that system the release key signed
    (`scripts/release-key.mjs`), which the scheduled check installs only on the user's yes (`scripts/repatch.mjs`).
@@ -252,15 +256,25 @@ everything the step starts has the helper's permissions (`docs/decisions/helper-
 a limit (`stepWait` in `scripts/hand-over.mjs`), the user reads that it waits and what to do if it passes, and the helper
 writes each step's start and end to the log. New code that reads or writes Discord's folder goes through `handOver` too.
 Without the helper's access nothing is patched, restored, installed or uninstalled; the check says so once and still
-offers releases, which the user then finishes by hand. Elsewhere, macOS 26 included, each program does its own work. On
-macOS 27 the helper gets its access and `check-discord` works through it; whether a patched Discord works there isn't
-tested yet.
+offers releases, which the user then finishes by hand. Elsewhere, macOS 26 included, each program does its own work.
+
 Beside `app-<version>`, Discord's launcher may install Phoenix, Discord's new app, as `phoenix-<version>`: a native
 program (its binary is built on GPUI) without `app.asar`, so neither the loader nor `mod/`, which changes the web
-client's code, can work in it, and its signed binary is not to be patched. Discord's own switch, in its settings, writes which one starts in `launcher_settings.toml` (`distribution = "phoenix"`; `"app"`, or no line, is
-the app patched here). While it is Phoenix (`usesPhoenix` in each `scripts/os/` module), `inject` refuses, saying how to
-switch back, and the check says it once, quits nothing and goes on by itself after the switch. `check-discord` still
-reads what the app patched here last loaded.
+client's code, can work in it, and its signed binary is not to be patched. Which one the launcher starts is in
+`launcher_settings.toml`, beside those folders (`distribution = "phoenix"`; `"app"`, or no line, is the classic one,
+patched here). Discord's own switch, in its settings, writes it, and so does the classic client, when it starts and
+every hour, for the accounts Discord's servers choose Phoenix for; those get no switch back. So
+(`docs/decisions/keep-classic-discord.md`):
+- `inject` and the check, where the launcher starts Phoenix (`startsPhoenix` in each `scripts/os/` module), ask the user
+  once whether to keep the classic Discord (`scripts/keep-classic.mjs`). On a no nothing is patched, and only `inject`
+  and `install` ask again. On a yes the launcher is set back, then and whenever it changes; an open Discord is restarted
+  on that same yes, patched first if it wasn't. Later, an open Phoenix is closed only on another yes, as it may cut a
+  call.
+- With the yes, the patched Discord ignores its servers' choice; Discord's own switch still works, and becomes a no.
+- Discord is always reopened through its launcher with `openDiscord`, which sets it back first: the unpatched run a new
+  version needs on macOS obeys the servers.
+
+`check-discord` reads what the classic app last loaded.
 `pnpm live` stays manual.
 If a patch or piece is no longer found (`pnpm check-discord`, or the settings modal with Discord open), find what
 changed in Discord's code (`docs/debugging.md`, method 3) and adapt `mod/`. `mod/` was first derived from Vencord

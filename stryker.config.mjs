@@ -21,6 +21,7 @@ export default {
         "scripts/discord-app.mjs",
         "scripts/hand-over.mjs",
         "scripts/install.mjs",
+        "scripts/keep-classic.mjs",
         "scripts/mutation-scope.mjs",
         "scripts/release-feed.mjs",
         "scripts/release-key.mjs",

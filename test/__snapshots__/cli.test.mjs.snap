@@ -158,6 +158,7 @@ Instalación y parche:
   inject        vuelve a parchear Discord (con Discord cerrado)
   uninject      quita el parche de Discord
   check-discord comprueba que el parche encaja con el código del Discord que se abrió por última vez
+  keep-classic  on o off: si Discord elige para tu cuenta Phoenix, su app nueva, donde los plugins no funcionan, mantener el Discord clásico o no; sin nada, dice qué elegiste
   repatch       la comprobación programada: install, uninstall, run o apply
   --version     muestra la versión"
 `;

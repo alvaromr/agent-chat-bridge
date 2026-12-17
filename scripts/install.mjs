@@ -7,6 +7,7 @@ import { cpSync, existsSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { classicChoiceFile } from "../mod/src/classicChoice.mts";
 import { INSTALLED, STATE, unpack, UNPACKED, UV, VERSION } from "./bundle.mjs";
 
 /** Where Claude Code finds the skill. */
@@ -144,6 +145,8 @@ async function uninstall() {
     await repatch("uninstall");
     rmSync(SKILL, { recursive: true, force: true });
     for (const dir of UNPACKED) rmSync(join(STATE, dir), { recursive: true, force: true });
+    // The yes to keeping the classic Discord was for the plugins: a later install asks again.
+    rmSync(classicChoiceFile(STATE), { force: true });
     console.log(TEXT.uninstalled(process.execPath));
 }
 
@@ -164,6 +167,11 @@ export const LOCAL_COMMANDS = {
             await import("./check-discord/code.mjs");
             await import("./check-discord/css.mjs");
         }
+    },
+    "keep-classic": {
+        summary: "on o off: si Discord elige para tu cuenta Phoenix, su app nueva, donde los plugins no funcionan, mantener el Discord "
+            + "clásico o no; sin nada, dice qué elegiste",
+        run: async (/** @type {string[]} */ [word]) => (await import("./keep-classic.mjs")).command(word)
     },
     repatch: { summary: "la comprobación programada: install, uninstall, run o apply", run: (/** @type {string[]} */ [command]) => repatch(command) }
 };

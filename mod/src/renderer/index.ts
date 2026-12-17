@@ -1,5 +1,6 @@
 // Renderer entry point, run in Discord's page before its own scripts.
 import "./webpack"; // installs the webpack hook first
+import "./keepClassic";
 
 import autorespuesta from "../../../plugins/autorespuesta";
 import corrector from "../../../plugins/corrector";

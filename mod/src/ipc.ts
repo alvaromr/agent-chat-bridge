@@ -21,7 +21,9 @@ export const IPC = {
     dictationStop: `${APP_NAME}:dictation-stop`,
     dictationCancel: `${APP_NAME}:dictation-cancel`,
     /** main → renderer: the dictation's texts, its end and its failure. */
-    dictationEvent: `${APP_NAME}:dictation-event`
+    dictationEvent: `${APP_NAME}:dictation-event`,
+    /** Renderer → main (sync): whether the user keeps the classic Discord (keepClassic.ts). */
+    keepsClassic: `${APP_NAME}:keeps-classic`
 } as const;
 
 /** The keys that name a request's command, in the order they are told apart; a request with none is a draft. */

@@ -6,8 +6,10 @@ import { dirname, join } from "path";
 
 import { cancelDictation, dictationAudio, dictationModels, startDictation, stopDictation } from "../../plugins/dictation/main";
 import { runClaude } from "../../plugins/shared/run";
+import { classicChoiceFile } from "./classicChoice.mts";
 import { startComposeServer } from "./compose";
 import { IPC } from "./ipc";
+import { guardLauncherChoice, keepClassicOnQuit, keepsClassic, launcherFolder } from "./keepClassic";
 import { APP_NAME } from "./name.mts";
 import { settingsFile } from "./settingsFile";
 
@@ -24,7 +26,9 @@ app.setAppPath(asarPath);
 ipcMain.on(IPC.getRenderer, e => {
     e.returnValue = readFileSync(join(__dirname, "renderer.js"), "utf8");
 });
-const settings = settingsFile(join(app.getPath("appData"), APP_NAME, "settings.json"));
+const folder = join(app.getPath("appData"), APP_NAME);
+const classicChoice = classicChoiceFile(folder);
+const settings = settingsFile(join(folder, "settings.json"));
 ipcMain.on(IPC.getSettings, e => {
     const { settings: saved, problem } = settings.read();
     if (problem) dialog.showMessageBox({ type: "warning", message: APP_NAME, detail: problem });
@@ -37,6 +41,12 @@ ipcMain.handle(IPC.dictationStart, startDictation);
 ipcMain.on(IPC.dictationAudio, dictationAudio);
 ipcMain.on(IPC.dictationStop, stopDictation);
 ipcMain.on(IPC.dictationCancel, cancelDictation);
+ipcMain.on(IPC.keepsClassic, e => {
+    e.returnValue = keepsClassic(classicChoice);
+});
+// Last, so it wraps only the handlers that Discord's code, loaded below, registers.
+guardLauncherChoice(ipcMain, classicChoice);
+keepClassicOnQuit(app, launcherFolder(asarPath), classicChoice);
 
 // Registered before Discord's own "ready" listener, so it is in place before Discord opens any window.
 // A session preload runs before the window's preload, which keeps being Discord's.

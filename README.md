@@ -29,8 +29,8 @@ use Discord from Claude Code.
 - agent-chat-bridge is not affiliated with or endorsed by Discord or Anthropic.
 
 ## Requirements
-- Not Phoenix, Discord's new native app, which the patch can't work in: `install` then says how to go back to the usual
-  one (in Discord: User Settings → Phoenix → Switch Back).
+- The classic Discord, not Phoenix, its new native app, which the patch can't work in. If Discord has chosen Phoenix for
+  your account, `install` asks whether to keep the classic one («Install»).
 - Discord (stable), installed where each system keeps it:
   - macOS, tested: in `/Applications`. Since Discord 0.0.424, what is there is a launcher, and the app it starts is
     in `~/Library/Application Support/discord/app-<version>/`: the patch goes there, once Discord has started from it
@@ -50,10 +50,10 @@ use Discord from Claude Code.
   `C:\Windows\Sysnative\WindowsPowerShell\v1.0\powershell.exe` and run it there.
 - On macOS 26 and earlier, the App Management permission for the terminal you install from (System Settings → Privacy &
   Security → App Management), which macOS asks for before a program changes another app.
-- On macOS 27, where the patch isn't tested yet, two permissions for the helper app that `install` sets up (below), and
-  none for the terminal: Discord, under that app in System Settings → Privacy & Security → Files & Folders, since that
-  system protects Discord's folder from other apps; and App Management. The first `install` changes nothing in Discord:
-  it says which ones are missing and opens the settings; run it again once they are on.
+- On macOS 27, two permissions for the helper app that `install` sets up (below), and none for the terminal: Discord,
+  under that app in System Settings → Privacy & Security → Files & Folders, since that system protects Discord's folder
+  from other apps; and App Management. The first `install` changes nothing in Discord: it says which ones are missing
+  and opens the settings; run it again once they are on.
 - Optional, for Dictation: a Mac with Apple Silicon and macOS 14 or later, the only ones its model's runtime
   (`mlx`) ships for, and the microphone allowed for Discord in macOS's Privacy settings. Without them the rest works,
   and Dictation shows no button.
@@ -111,6 +111,14 @@ Invoke-WebRequest -OutFile "$HOME\.local\bin\agent-chat-bridge.exe" `
   how long at most: 5 minutes, or 15 for `check-discord`. What each step did is in
   `~/Library/Logs/agent-chat-bridge-repatch.log`. Its permissions cover whatever its script in the app
   folder runs (`docs/decisions/helper-holds-the-permissions.md`): after an uninstall, remove it from both lists.
+
+Discord is moving accounts to Phoenix, its new app, where the plugins can't work, and gives those it chooses no way back.
+The first time `install`, `inject` or the scheduled check finds Discord set to open in Phoenix, a dialog asks whether to
+keep the classic one. On a yes, Discord opens in the classic app from then on, even if Discord chooses Phoenix again; if
+it is open in Phoenix when the check finds it, the check asks before it restarts it. On a no, nothing is patched and
+Phoenix stays. `agent-chat-bridge keep-classic` says what you chose, and `keep-classic on` or `off` changes it; Discord's
+own button to switch to Phoenix, where it shows, still works, and counts as a no. This holds only while Discord keeps
+the classic app working.
 
 After a Discord update, the patch is gone, and the scheduled check puts it back, once the new Discord passes
 `agent-chat-bridge check-discord`. With Discord open, one dialog asks first, because it quits Discord and reopens it,

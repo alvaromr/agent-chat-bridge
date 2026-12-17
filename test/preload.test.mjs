@@ -47,8 +47,9 @@ test("preload: Discord's page gets the renderer, run in its own world before Dis
     assert.deepEqual(fake.executed, [`sync:${IPC.getRenderer}`]);
 });
 
-test("preload: the settings and Claude go to their channels", async () => {
+test("preload: the settings, whether the classic Discord is kept and Claude go to their channels", async () => {
     assert.equal(api.getSettings(), `sync:${IPC.getSettings}`);
+    assert.equal(api.keepsClassic(), `sync:${IPC.keepsClassic}`);
     assert.equal(await api.setSettings({ a: 1 }), `invoked:${IPC.setSettings}`);
     assert.equal(await api.runClaude("s", "i", "m"), `invoked:${IPC.runClaude}`);
     assert.deepEqual(fake.invoked, [[IPC.setSettings, { a: 1 }], [IPC.runClaude, "s", "i", "m"]]);

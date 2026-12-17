@@ -10,18 +10,23 @@ import { fileURLToPath } from "node:url";
 import { afterAll, test, vi } from "vitest";
 
 /** What the fake Electron was given. @type {any} */
-const fake = vi.hoisted(() => ({ appData: "", appPath: "", ipc: new Map(), ready: null, preloads: [], dialogs: [] }));
+const fake = vi.hoisted(() => {
+    const ipc = new Map();
+    const ipcMain = {
+        on: (channel, listener) => void ipc.set(channel, listener),
+        handle: (channel, listener) => void ipc.set(channel, listener)
+    };
+    return { appData: "", appPath: "", ipc, ipcMain, ready: null, quit: null, preloads: [], dialogs: [] };
+});
 vi.mock("electron", () => ({
     app: {
         getPath: name => name === "appData" ? fake.appData : "",
         setAppPath: path => void (fake.appPath = path),
+        on: (event, listener) => void (event === "will-quit" && (fake.quit = listener)),
         once: (event, listener) => void (event === "ready" && (fake.ready = listener))
     },
     dialog: { showMessageBox: options => void fake.dialogs.push(options) },
-    ipcMain: {
-        on: (channel, listener) => void fake.ipc.set(channel, listener),
-        handle: (channel, listener) => void fake.ipc.set(channel, listener)
-    },
+    ipcMain: fake.ipcMain,
     session: { defaultSession: { registerPreloadScript: script => void fake.preloads.push(script) } }
 }));
 const started = vi.hoisted(() => ({ compose: 0 }));
@@ -39,11 +44,19 @@ afterAll(() => {
     delete process.mainModule;
 });
 fake.appData = join(root, "Application Support");
-const resources = join(root, "Discord.app/Contents/Resources");
+const discord = join(root, "discord");
+const resources = join(discord, "app-0.0.428/Discord.app/Contents/Resources");
 mkdirSync(join(resources, "app.asar"), { recursive: true });
 mkdirSync(join(resources, "_app.asar/app_bootstrap"), { recursive: true });
 writeFileSync(join(resources, "_app.asar/package.json"), JSON.stringify({ main: "app_bootstrap/index.js" }));
-writeFileSync(join(resources, "_app.asar/app_bootstrap/index.js"), "globalThis.discordStarted = (globalThis.discordStarted ?? 0) + 1;");
+writeFileSync(join(resources, "_app.asar/app_bootstrap/index.js"), "globalThis.startDiscord();");
+/** Discord's IPC channel on which its servers' choice of app gets written. */
+const SELECT = "DISCORD_APP_SELECT_LAUNCHER_DISTRIBUTION";
+let discordStarted = 0;
+/** @type {any} */ (globalThis).startDiscord = () => {
+    discordStarted++;
+    fake.ipcMain.handle(SELECT, () => "selected");
+};
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../mod/src");
 const { IPC } = await import("../mod/src/ipc.ts");
@@ -62,7 +75,7 @@ test("main: loaded any other way than by the loader, it refuses to start", () =>
 test("main: Discord's own app starts, from its _app.asar, with Electron told it is the app", () => {
     assert.equal(entry.filename, join(resources, "_app.asar/app_bootstrap/index.js"));
     assert.equal(fake.appPath, join(resources, "_app.asar"));
-    assert.equal(/** @type {any} */ (globalThis).discordStarted, 1);
+    assert.equal(discordStarted, 1);
 });
 
 test("main: before Discord opens a window, the session preload is the mod's and the CLI's socket starts", () => {
@@ -92,6 +105,23 @@ test("main: the settings come from the app's folder; one that can't be read is r
     assert.equal(fake.dialogs.length, 1);
     assert.deepEqual([fake.dialogs[0].type, fake.dialogs[0].message], ["warning", "agent-chat-bridge"]);
     assert.match(fake.dialogs[0].detail, /settings\.json/);
+});
+
+test("main: the user's yes to the classic Discord holds from Discord's own start: for its page, its servers' choice and its launcher's settings", () => {
+    const launcherSettings = join(discord, "launcher_settings.toml");
+    const kept = () => {
+        const event = { returnValue: undefined };
+        fake.ipc.get(IPC.keepsClassic)(event);
+        writeFileSync(launcherSettings, 'distribution = "phoenix"\n');
+        fake.quit();
+        return [event.returnValue, fake.ipc.get(SELECT)({}, "phoenix"), readFileSync(launcherSettings, "utf8")];
+    };
+    assert.deepEqual(kept(), [false, "selected", 'distribution = "phoenix"\n']);
+    writeFileSync(join(fake.appData, "agent-chat-bridge/keep-classic"), "yes");
+    const log = vi.spyOn(console, "log").mockImplementation(() => { });
+    assert.deepEqual(kept(), [true, "unavailable", 'distribution = "app"\n']);
+    assert.equal(log.mock.calls.length, 2);
+    log.mockRestore();
 });
 
 test("main: Claude and the dictation answer on their channels", async () => {

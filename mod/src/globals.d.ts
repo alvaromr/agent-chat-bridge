@@ -13,6 +13,8 @@ interface Window {
         onComposeRequest(handler: (req: import("./ipc").ComposeRequest) => Promise<import("./ipc").ComposeResult>): void;
         onWatchChange(handler: (chatIds: string[]) => void): void;
         emitWatchEvent(event: import("./ipc").ComposeEvent): void;
+        /** Whether the user said yes to staying in the classic Discord (mod/src/keepClassic.ts). */
+        keepsClassic(): boolean;
         dictation: {
             /** The ids of the Whisper models on disk. */
             models(): string[];

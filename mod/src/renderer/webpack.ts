@@ -14,6 +14,8 @@ export interface Patch {
     /** `\i` stands for any identifier. */
     match: RegExp;
     replace: string | ((substring: string, ...groups: string[]) => string);
+    /** The plugins work without it: `pnpm check-discord` doesn't fail, and so stop a re-patch, when it no longer fits. */
+    optional?: boolean;
     status?: "ok" | "failed";
 }
 

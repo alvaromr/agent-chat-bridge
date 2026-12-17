@@ -27,6 +27,7 @@ export const native = {
         handler(main.watched);
     }),
     emitWatchEvent: vi.fn(),
+    keepsClassic: vi.fn(() => false),
     dictation: {
         models: vi.fn(() => ["mlx-community/whisper-large-v3-turbo"]),
         start: vi.fn(async () => ({ ok: true })),

@@ -164,14 +164,18 @@ test("win32 and linux: Discord can be patched before it has run, by this process
     assert.deepEqual(machine.runs, []);
 });
 
-test("win32 and linux: Phoenix is told by what Discord's launcher starts", async () => {
+test("win32 and linux: Discord's launcher set to start Phoenix is told, and set back to the classic app; a Phoenix that runs isn't", async () => {
     const systems = /** @type {const} */ ([[await win32(), join(home, "Local", "Discord")], [await linux(), join(home, "config", "discord")]]);
     for (const [system, discord] of systems) {
-        assert.equal(system.usesPhoenix(), false);
+        assert.equal(system.startsPhoenix(), false);
         mkdirSync(discord, { recursive: true });
         writeFileSync(join(discord, "launcher_settings.toml"), 'distribution = "phoenix"\n');
-        assert.equal(system.usesPhoenix(), true);
+        assert.deepEqual([system.startsPhoenix(), system.phoenixRunning()], [true, false]);
+        system.startClassic();
+        assert.equal(readFileSync(join(discord, "launcher_settings.toml"), "utf8"), 'distribution = "app"\n');
+        assert.equal(system.startsPhoenix(), false);
     }
+    assert.deepEqual(machine.runs, []);
 });
 
 test("win32: without LOCALAPPDATA, Discord is looked for under the user's AppData\\Local", async () => {

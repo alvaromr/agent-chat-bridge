@@ -6,6 +6,8 @@
 // version once unpatched where the system needs it (macOS) and checks it again, and has `apply` patch it, with the
 // rights patching needs on that system: it rebuilds mod/dist/ (in the release's executable, unpacks it), patches
 // Discord and reopens it. In a clone those steps are pnpm's scripts, and in the executable its own commands.
+// Before that, where Discord's servers had its launcher start Phoenix, where the patch can't work, `run` has it start the
+// classic app again, if the user wants it (scripts/keep-classic.mjs).
 // `run` also offers each new release once (README, «Update»). To the executable, from GitHub's releases: on a yes it
 // downloads the system's executable, installs it only with a valid signature by the release key, and reloads Discord
 // the same way. To a clone installed at a release tag, from its remote: on a yes it checks the new tag out and sets it
@@ -17,8 +19,9 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { executableName, INSTALLED, STATE, unpack, UV, VERSION } from "./bundle.mjs";
-import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, phoenixBlocked, resources } from "./discord-app.mjs";
+import { accessBlocked, discordRunning, discordVersion, original, patchBlocked, resources } from "./discord-app.mjs";
 import { agent as scheduledAgent, ANSWER_MARGIN_MS, handOver, LOG, stepWait, unattended as isUnattended } from "./hand-over.mjs";
+import { keepClassic, openDiscord } from "./keep-classic.mjs";
 import { exec, output } from "./os/exec.mjs";
 import { system } from "./os/index.mjs";
 import { ANSWER_WAIT_MS, download, latestRelease } from "./release-feed.mjs";
@@ -34,8 +37,6 @@ const ASKED = join(STATE, "repatch-asked-version");
 const TOLD = join(STATE, "repatch-told");
 /** What TOLD keeps while the check can't read Discord's folder, nor so its version. */
 const NO_ACCESS = "access";
-/** What it keeps while Discord is Phoenix, which no version of the patch works in. */
-const PHOENIX = "phoenix";
 /** Left for `apply` when Discord was closed, so that it stays closed. */
 const KEEP_CLOSED = join(STATE, "repatch-keep-closed");
 /** The last release offered: it offers each one once. */
@@ -92,10 +93,13 @@ const TEXT = {
     updateNoAccess: "La versión nueva de agent-chat-bridge está instalada, pero el sistema no deja que la comprobación lea la "
         + "carpeta de Discord, así que falta ponerla en Discord: ciérralo y ejecuta "
         + `${INSTALLED ? "agent-chat-bridge install" : "pnpm inject"} en tu terminal.`,
-    afterPhoenix: "Cuando vuelvas, lo parchearé yo.",
-    updatePhoenix: "La versión nueva de agent-chat-bridge está instalada, pero Discord está en Phoenix, su app nueva, en la que los "
-        + "plugins no funcionan. Cuando vuelvas al Discord de siempre, ciérralo y ejecuta "
+    updatePhoenix: "La versión nueva de agent-chat-bridge está instalada, pero Discord se abre en Phoenix, su app nueva, en la que los "
+        + "plugins no funcionan. Si quieres volver al Discord clásico, con los plugins, cierra Discord y ejecuta "
         + `${INSTALLED ? "agent-chat-bridge install" : "pnpm inject"} en tu terminal.`,
+    phoenixAgain: "Discord se ha abierto en Phoenix, su app nueva, donde los plugins no funcionan, porque ha vuelto a elegirla para tu "
+        + "cuenta. Ya he hecho que la próxima vez se abra en el clásico. ¿Lo reinicio ahora? Si estás en una llamada, se cortará.",
+    restart: "Reiniciar Discord",
+    phoenixStays: "Discord no se ha cerrado, así que sigue como estaba. Cuando lo cierres y lo abras, saldrá el clásico.",
     failed: step => [`No se ha podido volver a parchear Discord: ha fallado ${CLI} ${step}. Mira ${LOG}.`, system.permissionHint]
         .filter(Boolean).join(" "),
     done: version => `Discord ${version} vuelve a estar parcheado.`,
@@ -104,8 +108,8 @@ const TEXT = {
         + (accessBlocked()
             ? "Luego tendrás que terminar tú con un comando, que te diré, porque el sistema no deja que la comprobación lea "
             + "la carpeta de Discord."
-            : phoenixBlocked()
-                ? "Discord no se cerrará: está en Phoenix, donde los plugins no funcionan."
+            : system.startsPhoenix()
+                ? "Discord no se cerrará: se abre en Phoenix, donde los plugins no funcionan."
                 : "Discord se cerrará y se volverá a abrir; si estás en una llamada, se cortará."),
     install: "Instalar",
     updateFailed: (latest, current) => `No se ha podido instalar la versión ${latest.slice(1)}: ha fallado su instalación. `
@@ -213,7 +217,7 @@ async function startUnpatched(stillRunning) {
             alert(stillRunning);
             return false;
         }
-        system.open();
+        openDiscord();
         await until(() => !patchBlocked(), START_WAIT_MS);
         await sleep(SETTLE_MS);
         if (!patchBlocked()) return true;
@@ -269,7 +273,7 @@ function apply() {
     const failed = !refresh() ? (INSTALLED ? "install --dictation" : "build") : !step(["inject"]).ok ? "inject" : null;
     // Before Discord opens, as its updater may then bring another version.
     const version = failed ? null : discordVersion();
-    if (!keepClosed) system.open();
+    if (!keepClosed) openDiscord();
     if (version) {
         note(SEEN, version);
         system.notify(TEXT.done(version));
@@ -284,53 +288,87 @@ async function checkPatch() {
         if (firstSeen(TOLD, NO_ACCESS)) alert(TEXT.noAccess);
         return;
     }
-    const phoenix = phoenixBlocked();
-    if (phoenix) {
-        console.log("Discord is Phoenix, which can't be patched");
-        if (firstSeen(TOLD, PHOENIX)) alert(`${phoenix} ${TEXT.afterPhoenix}`);
-        return;
+    if (noted(TOLD) === NO_ACCESS) rmSync(TOLD); // so that it is told again if it comes back
+    const restart = leavePhoenix();
+    if (restart === null) return;
+    const repatched = await patchLost(restart);
+    if (restart && !repatched) await reopen();
+}
+
+/**
+ * Keeps the classic app where the launcher was set to start Phoenix, as the user said or says now
+ * (scripts/keep-classic.mjs): whether Discord is to be restarted into it, with the user's yes, or null when they leave
+ * Phoenix there, and there is nothing to patch.
+ */
+function leavePhoenix() {
+    const { result, reason } = keepClassic({ again: false });
+    if (result === "classic") return false;
+    if (result === "declined") {
+        console.log(`Discord's launcher starts Phoenix, and the user leaves it${reason === undefined ? "" : `: ${reason}`}`);
+        return null;
     }
-    if ([NO_ACCESS, PHOENIX].includes(noted(TOLD) ?? "")) rmSync(TOLD); // so that either is told again if it comes back
+    console.log("Discord's launcher was set to start Phoenix: it starts the classic app again");
+    if (result === "accepted") return discordRunning();
+    // The earlier yes doesn't cover a call being cut now.
+    return system.phoenixRunning() && (ask(TEXT.phoenixAgain, TEXT.restart) || null);
+}
+
+/** Restarts Discord, which the launcher now opens in the classic app. */
+async function reopen() {
+    if (await quit()) openDiscord();
+    else alert(TEXT.phoenixStays);
+}
+
+/**
+ * Patches a Discord that lost the patch; whether it got to it, which reopens Discord. With `agreed`, the user has
+ * already said yes to Discord being closed and opened again.
+ */
+async function patchLost(/** @type {boolean} */ agreed) {
     if (!system.resources()) {
         console.log("Discord is not installed");
-        return;
+        return false;
     }
     if (!isPatched()) await sleep(SETTLE_MS);
     const version = discordVersion();
     if (isPatched()) {
         note(SEEN, version);
-        return;
+        return false;
     }
-    if (noted(SEEN) === version) return; // removed by hand
+    if (noted(SEEN) === version) return false; // removed by hand
     const pending = patchBlocked();
     // Closed, it starts into the new version when the user opens it, and running patched it needs nothing yet.
-    if (pending && !system.runningUnpatched()) {
+    if (pending && !agreed && !system.runningUnpatched()) {
         console.log(`Discord ${version} lost the patch, and waits to start unpatched before it is patched`);
-        return;
+        return false;
     }
-    if (noted(ASKED) === version && discordRunning()) return;
+    if (noted(ASKED) === version && !agreed && discordRunning()) return false;
     console.log(`Discord ${version} lost the patch`);
     // The executable's files are the release's as it was signed: only a clone can have changes of its own.
     if (!INSTALLED && output("git", ["status", "--porcelain"])) {
         tellOnce(version, "dirty", TEXT.dirty(version));
-        return;
+        return false;
     }
     const problem = checkProblem(version);
     if (problem) {
         tellOnce(version, problem.reason, problem.text);
-        return;
+        return false;
     }
     // It may have been patched by hand, or opened, during the check, and patched while the question was open.
-    if (isPatched()) return;
+    if (isPatched()) return false;
     const question = pending ? TEXT.questionPending : TEXT.question;
-    if (discordRunning() && !(firstSeen(ASKED, version) && ask(question(version), TEXT.repatch))) return;
-    if (!isPatched()) await repatch(TEXT.stillRunning);
+    if (!agreed && discordRunning() && !(firstSeen(ASKED, version) && ask(question(version), TEXT.repatch))) return false;
+    if (isPatched()) return false;
+    await repatch(TEXT.stillRunning);
+    return true;
 }
 
-/** Has Discord load the release just installed, or tells the user how to, where the check can't read its folder or it is Phoenix. */
+/**
+ * Has Discord load the release just installed, or tells the user how to, where the check can't read its folder or they
+ * left Phoenix there.
+ */
 async function loadUpdate() {
     if (accessBlocked()) alert(TEXT.updateNoAccess);
-    else if (phoenixBlocked()) alert(TEXT.updatePhoenix);
+    else if (system.startsPhoenix()) alert(TEXT.updatePhoenix);
     else await repatch(TEXT.updateWaits);
 }
 

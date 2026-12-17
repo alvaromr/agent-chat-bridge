@@ -31,6 +31,7 @@ if (location.origin === "https://discord.com") {
             handler(ipcRenderer.sendSync(IPC.watchGet));
         },
         emitWatchEvent: (event: ComposeEvent) => ipcRenderer.send(IPC.watchEvent, event),
+        keepsClassic: () => ipcRenderer.sendSync(IPC.keepsClassic),
         dictation: {
             models: () => ipcRenderer.sendSync(IPC.dictationModels),
             start: (req: DictationRequest) => ipcRenderer.invoke(IPC.dictationStart, req),

@@ -6,17 +6,11 @@ import { join } from "node:path";
 
 import { system } from "./os/index.mjs";
 
-/** Why there is no Discord to patch, or not one the patch works in. */
+/** Why there is no Discord to patch. */
 const TEXT = {
     notFound: "No encuentro Discord instalado. Si acabas de instalarlo, ábrelo una vez: en Windows y Linux se instala al "
-        + "arrancar. En Linux, Flatpak y Snap no son compatibles: instala el .deb o el .tar.gz.",
-    phoenix: "Discord está en Phoenix, su app nueva, y los plugins de agent-chat-bridge no funcionan en ella: Phoenix no usa el "
-        + "código que el parche cambia. Para tenerlos, vuelve al Discord de siempre: en Discord, Ajustes de usuario → Phoenix → "
-        + "«Revertir el cambio»."
+        + "arrancar. En Linux, Flatpak y Snap no son compatibles: instala el .deb o el .tar.gz."
 };
-
-/** Why the Discord the user has can't be patched at all, in their words, or null (scripts/os/app-folders.mjs). */
-export const phoenixBlocked = () => system.usesPhoenix() ? TEXT.phoenix : null;
 
 /** Why the system keeps this program out of Discord's folder, in the user's words, or null (scripts/os/darwin.mjs). */
 export const accessBlocked = () => system.accessBlocked();

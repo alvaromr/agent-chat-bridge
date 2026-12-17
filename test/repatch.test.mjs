@@ -359,81 +359,240 @@ test("inject: under the launcher, it refuses to patch a version that hasn't run 
     const { patch } = await import("../scripts/inject.mjs");
     assert.throws(() => patch("install"), { message: "exit 1" });
     assert.deepEqual(errors.mock.calls, [[NOT_RUN]]);
-    assert.deepEqual(machine.runs, [PS, PS], "nothing patched, and Discord not even looked for");
+    assert.deepEqual(machine.runs, [PS], "nothing patched, and Discord not even looked for");
     assert.throws(() => patch("uninstall"), { message: "exit 1" });
     assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "not refused: it got to the restore");
 });
 
-/** Discord's launcher set to start Phoenix, as Discord's own switch leaves its settings. */
-const choosePhoenix = (text = 'distribution = "phoenix"\n') => writeFileSync(join(DISCORD(), "launcher_settings.toml"), text);
-const PHOENIX = "Discord está en Phoenix, su app nueva, y los plugins de agent-chat-bridge no funcionan en ella: Phoenix no usa el código que el "
-    + "parche cambia. Para tenerlos, vuelve al Discord de siempre: en Discord, Ajustes de usuario → Phoenix → «Revertir el cambio».";
+/** Discord's launcher set to start Phoenix, as Discord's servers or its own switch leave its settings. */
+const LAUNCHER_SETTINGS = () => join(DISCORD(), "launcher_settings.toml");
+const choosePhoenix = () => writeFileSync(LAUNCHER_SETTINGS(), 'distribution = "phoenix"\n');
+const startsClassic = () => readFileSync(LAUNCHER_SETTINGS(), "utf8") === 'distribution = "app"\n';
 const PHOENIX_RUNNING = () => join(DISCORD(), "phoenix-2.0.101652", "Discord.app", "Contents", "MacOS", "Discord");
-
-test("discord-app: Phoenix is told by what Discord's launcher starts, or by what runs, and the app in /Applications never is", async () => {
-    launcher("0.0.428");
-    const { phoenixBlocked } = await import("../scripts/discord-app.mjs");
-    assert.equal(phoenixBlocked(), null, "no settings: the launcher starts the app");
-    for (const text of ['# a comment\r\n  distribution="phoenix" # chosen\r\n[other]\n', 'distribution = "phoenix"']) {
-        choosePhoenix(text);
-        assert.equal(phoenixBlocked(), PHOENIX, text);
-    }
-    for (const text of ['distribution = "app"\n', '[other]\ndistribution = "phoenix"\n', '# distribution = "phoenix"\n', ""]) {
-        choosePhoenix(text);
-        assert.equal(phoenixBlocked(), null, text);
-    }
-    machine.processes = [PHOENIX_RUNNING()];
-    assert.equal(phoenixBlocked(), PHOENIX);
-    Object.assign(machine, { installed: true, runs: [] });
-    assert.equal(phoenixBlocked(), null);
-    assert.deepEqual(machine.runs, []);
-});
-
-test("inject: it refuses to patch a Discord that is Phoenix, saying how to go back, and still restores the app", async () => {
-    launcher("0.0.428");
-    machine.processes = [PHOENIX_RUNNING()];
-    machine.running = false;
-    throwingExit();
-    const { patch } = await import("../scripts/inject.mjs");
-    assert.throws(() => patch("install"), { message: "exit 1" });
-    assert.deepEqual(errors.mock.calls, [[`${PHOENIX} Cuando Discord se haya reiniciado y cargado, repite.`]]);
-    assert.throws(() => patch("uninstall"), { message: "exit 1" });
-    assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "it got to the restore");
-});
-
-test("repatch: while Discord is Phoenix the check says once that the plugins don't work there, and goes on by itself once it isn't", async () => {
-    launcher("0.0.428");
-    choosePhoenix();
-    const told = failure(`${PHOENIX} Cuando vuelvas, lo parchearé yo.`);
-    for (const runs of [[told, DESCRIBE], [DESCRIBE]]) {
-        machine.runs = [];
-        vi.resetModules();
-        await main("run");
-        assert.deepEqual(machine.runs, runs, "neither quit nor opened, and it still looks for a release");
-        assert.deepEqual(logged.mock.calls.at(-1), ["Discord is Phoenix, which can't be patched"]);
-    }
-    choosePhoenix('distribution = "app"\n');
-    Object.assign(machine, { processes: started("0.0.428"), runs: [] });
-    vi.resetModules();
-    await main("run");
-    assert.ok(actions().includes(`open ${HELPER()}`), "back in the app, it is patched");
-    choosePhoenix();
+const CHOICE = () => state("keep-classic");
+const chosen = () => existsSync(CHOICE()) ? readFileSync(CHOICE(), "utf8") : null;
+function choose(answer) {
+    mkdirSync(dirname(CHOICE()), { recursive: true });
+    writeFileSync(CHOICE(), answer);
+}
+/** A version that has run unpatched, so macOS lets it be patched. */
+function ran(version) {
+    mkdirSync(dirname(RAN_UNPATCHED()), { recursive: true });
+    writeFileSync(RAN_UNPATCHED(), appResources(version));
+}
+const patched = version => writeFileSync(join(appResources(version), "_app.asar"), "");
+const choice = (text, yes, no) => `osascript -e display dialog ${JSON.stringify(text)} with title "agent-chat-bridge"`
+    + ` buttons {"${no}", "${yes}"} default button "${yes}" cancel button "${no}" with icon caution`;
+const KEEP = choice("Discord ha elegido para tu cuenta Phoenix, su app nueva, y los plugins de agent-chat-bridge no funcionan en ella. ¿Mantengo "
+    + "el Discord clásico, con los plugins? Haré que Discord se abra siempre en el clásico, aunque Discord vuelva a elegir Phoenix para tu cuenta. "
+    + "Si Discord está abierto, habrá que cerrarlo, y si estás en una llamada, se cortará. Podrás cambiarlo con agent-chat-bridge keep-classic off, "
+    + "o con el botón del propio Discord para pasar a Phoenix.", "Mantener el clásico", "Dejar Phoenix");
+const RESTART = choice("Discord se ha abierto en Phoenix, su app nueva, donde los plugins no funcionan, porque ha vuelto a elegirla para tu cuenta. "
+    + "Ya he hecho que la próxima vez se abra en el clásico. ¿Lo reinicio ahora? Si estás en una llamada, se cortará.", "Reiniciar Discord", "Ahora no");
+const SET_BACK = ["Discord's launcher was set to start Phoenix: it starts the classic app again"];
+/** The check, run afresh: what it did besides looking at what runs. */
+async function check() {
     machine.runs = [];
     vi.resetModules();
     await main("run");
-    assert.deepEqual(actions(), [told, DESCRIBE], "Phoenix again is told again");
-});
+    return actions();
+}
 
-test("update: while Discord is Phoenix, a release is offered and installed without quitting it, and the user told how to finish", async () => {
+test("inject: where Discord's launcher starts Phoenix, it asks whether to keep the classic app; on a no it patches nothing, and asks again the next time", async () => {
     launcher("0.0.428");
     choosePhoenix();
+    Object.assign(machine, { running: false, answer: false });
+    throwingExit();
+    const { patch } = await import("../scripts/inject.mjs");
+    for (let time = 0; time < 2; time++) {
+        machine.runs = [];
+        assert.throws(() => patch("install"), { message: "exit 1" });
+        assert.deepEqual(machine.runs, [KEEP]);
+        assert.deepEqual(errors.mock.calls.at(-1), ["No se ha parcheado nada: Discord se abre en Phoenix, su app nueva, y los plugins no funcionan en "
+            + "ella. Para mantener el Discord clásico, repite y elige «Mantener el clásico» en la ventana que sale."]);
+        assert.deepEqual([chosen(), startsClassic()], ["no", false]);
+    }
+    machine.runs = [];
+    assert.throws(() => patch("uninstall"), { message: "exit 1" });
+    assert.deepEqual(errors.mock.calls.at(-1), ["Discord no está parcheado."], "it got to the restore");
+    assert.deepEqual(actions(), [], "without asking");
+});
+
+test("inject: on a yes Discord's launcher starts the classic app, and from then on it is set back without asking", async () => {
+    launcher("0.0.428");
+    throwingExit();
+    const { patch } = await import("../scripts/inject.mjs");
+    for (const runs of [[KEEP], []]) {
+        choosePhoenix();
+        machine.runs = [];
+        assert.throws(() => patch("install"), { message: "exit 1" });
+        assert.deepEqual(actions(), runs);
+        assert.deepEqual([chosen(), startsClassic()], ["yes", true]);
+        assert.deepEqual(errors.mock.calls.at(-1), [NOT_RUN], "it went on: this version hasn't run yet");
+    }
+});
+
+test("repatch: a closed Discord set to start Phoenix is kept in the classic app on one yes, and patched without opening it", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    machine.running = false;
+    ran("0.0.428");
+    assert.deepEqual(await check(), [KEEP, "git status --porcelain", "pnpm check-discord", `open ${HELPER()}`, DESCRIBE]);
+    assert.deepEqual([chosen(), startsClassic(), existsSync(KEEP_CLOSED())], ["yes", true, true]);
+    assert.deepEqual(logged.mock.calls[0], SET_BACK);
+});
+
+test("repatch: on the yes an open Discord is restarted into the classic app, patched first if it isn't, with no other question", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    machine.processes = [PHOENIX_RUNNING()];
+    ran("0.0.428");
+    assert.deepEqual(await check(), [KEEP, "git status --porcelain", "pnpm check-discord", QUIT, `open ${HELPER()}`, DESCRIBE]);
+    assert.equal(existsSync(KEEP_CLOSED()), false, "apply opens it again");
+    // Patched already, as when Discord's servers chose Phoenix after the install.
+    rmSync(CHOICE());
+    choosePhoenix();
+    patched("0.0.428");
+    machine.running = true;
+    assert.deepEqual(await check(), [KEEP, QUIT, OPEN, DESCRIBE]);
+    assert.equal(startsClassic(), true);
+});
+
+test("repatch: a version that hasn't run yet starts once unpatched on that same yes, always in the classic app though that run chooses Phoenix again", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    machine.processes = [PHOENIX_RUNNING()];
+    /** @type {boolean[]} */
+    const opened = [];
+    machine.onOpen = () => {
+        opened.push(startsClassic());
+        machine.processes = started("0.0.428");
+        choosePhoenix();
+    };
+    assert.deepEqual(await check(), [KEEP, "git status --porcelain", "pnpm check-discord", QUIT, OPEN, "pnpm check-discord", QUIT, `open ${HELPER()}`, DESCRIBE]);
+    Object.assign(machine, { runs: [], running: false });
+    vi.resetModules();
+    insideHelper();
+    await main("apply");
+    assert.ok(machine.runs.includes(OPEN));
+    assert.deepEqual(opened, [true, true], "each time it was opened");
+});
+
+test("repatch: where the patch no longer fits, the yes still brings the classic app back, without the plugins", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    machine.check = false;
+    ran("0.0.428");
+    assert.deepEqual(await check(), [KEEP, "git status --porcelain", "pnpm check-discord", NO_FIT("0.0.428"), QUIT, OPEN, DESCRIBE]);
+});
+
+test("repatch: on a no, Phoenix stays, nothing is patched, and the check doesn't ask again", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    machine.answer = false;
+    assert.deepEqual(await check(), [KEEP, DESCRIBE], "it still looks for a release");
+    assert.match(logged.mock.calls.at(-1)[0], /^Discord's launcher starts Phoenix, and the user leaves it: .*User canceled/);
+    assert.deepEqual(await check(), [DESCRIBE]);
+    assert.deepEqual(logged.mock.calls.at(-1), ["Discord's launcher starts Phoenix, and the user leaves it"]);
+    assert.deepEqual([chosen(), startsClassic()], ["no", false]);
+});
+
+test("repatch: after the yes, the launcher is set back without asking, and a Discord open in the classic app isn't touched", async () => {
+    launcher("0.0.428");
+    patched("0.0.428");
+    choose("yes");
+    choosePhoenix();
+    machine.processes = started("0.0.428");
+    assert.deepEqual(await check(), [DESCRIBE]);
+    assert.equal(startsClassic(), true);
+    assert.deepEqual(logged.mock.calls, [SET_BACK]);
+});
+
+test("repatch: after the yes, a Discord opened in Phoenix is restarted only on another yes, asked once, as that can cut a call", async () => {
+    launcher("0.0.428");
+    patched("0.0.428");
+    choose("yes");
+    choosePhoenix();
+    Object.assign(machine, { processes: [PHOENIX_RUNNING()], answer: false });
+    assert.deepEqual(await check(), [RESTART, DESCRIBE]);
+    assert.deepEqual([chosen(), startsClassic()], ["yes", true], "the next start is the classic app's all the same");
+    assert.deepEqual(await check(), [DESCRIBE], "not asked again while Phoenix stays open");
+    choosePhoenix();
+    machine.answer = true;
+    assert.deepEqual(await check(), [RESTART, QUIT, OPEN, DESCRIBE]);
+});
+
+test("repatch: a Phoenix that doesn't close is left open, and the user told that the next start is the classic app's", async () => {
+    launcher("0.0.428");
+    patched("0.0.428");
+    choosePhoenix();
+    machine.quits = false;
+    assert.deepEqual(await check(), [KEEP, QUIT, failure("Discord no se ha cerrado, así que sigue como estaba. Cuando lo cierres y lo abras, saldrá el "
+        + "clásico."), DESCRIBE]);
+});
+
+test("repatch: without any version of the classic app, the yes has the launcher set one up", async () => {
+    launcher();
+    choosePhoenix();
+    assert.deepEqual(await check(), [KEEP, QUIT, OPEN, DESCRIBE]);
+    assert.deepEqual(logged.mock.calls, [SET_BACK, ["Discord is not installed"]]);
+});
+
+test("repatch: the whole app in /Applications, which came before the launcher, is never Phoenix", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    Object.assign(machine, { installed: true, patched: true });
+    assert.deepEqual(await check(), [DESCRIBE]);
+    assert.equal(startsClassic(), false);
+});
+
+test("keep-classic: Discord is opened as its launcher is set, but for who keeps the classic app", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    const { openDiscord } = await import("../scripts/keep-classic.mjs");
+    openDiscord();
+    choose("no");
+    openDiscord();
+    assert.equal(startsClassic(), false);
+    choose("yes");
+    openDiscord();
+    assert.equal(startsClassic(), true);
+    openDiscord();
+    assert.deepEqual(actions(), Array(4).fill(OPEN));
+});
+
+test("keep-classic: the command says what the user chose, or changes it, without touching Discord", async () => {
+    const { command } = await import("../scripts/keep-classic.mjs");
+    const unset = "Aún no has elegido: si Discord elige Phoenix para tu cuenta, agent-chat-bridge te preguntará si mantiene el clásico.";
+    const yes = "agent-chat-bridge mantiene el Discord clásico. Si Discord se abre en Phoenix, ciérralo y ejecuta pnpm inject, o espera a la próxima "
+        + "comprobación programada.";
+    const no = "agent-chat-bridge deja que Discord elija qué app se abre, la clásica o Phoenix, y no te lo volverá a preguntar. Para mantener la "
+        + "clásica: agent-chat-bridge keep-classic on.";
+    /** @type {[string | undefined, string, string | null][]} */
+    const steps = [[undefined, unset, null], ["on", yes, "yes"], [undefined, yes, "yes"], ["off", no, "no"], [undefined, no, "no"]];
+    for (const [word, said, saved] of steps) {
+        command(word);
+        assert.deepEqual([logged.mock.calls.at(-1), chosen()], [[said], saved]);
+    }
+    assert.equal(process.exitCode, undefined);
+    command("yes");
+    assert.deepEqual([errors.mock.calls, process.exitCode, chosen(), logged.mock.calls.length],
+        [[["Uso: agent-chat-bridge keep-classic [on|off]"]], 2, "no", steps.length]);
+    assert.deepEqual(machine.runs, []);
+});
+
+test("update: while the user leaves Phoenix, a release is offered and installed without quitting it, and they are told how to finish", async () => {
+    launcher("0.0.428");
+    choosePhoenix();
+    choose("no");
     Object.assign(machine, { at: "v0.2.0", remote: ["v0.3.0"] });
     await main("run");
     assert.equal(machine.at, "v0.3.0");
-    assert.ok(machine.runs.some(run => run.includes("¿La instalo? Discord no se cerrará: está en Phoenix, donde los plugins no funcionan.")));
+    assert.ok(machine.runs.some(run => run.includes("¿La instalo? Discord no se cerrará: se abre en Phoenix, donde los plugins no funcionan.")));
     assert.equal(machine.runs.includes(QUIT), false);
-    assert.equal(machine.runs.at(-1), failure("La versión nueva de agent-chat-bridge está instalada, pero Discord está en Phoenix, su app nueva, "
-        + "en la que los plugins no funcionan. Cuando vuelvas al Discord de siempre, ciérralo y ejecuta pnpm inject en tu terminal."));
+    assert.equal(machine.runs.at(-1), failure("La versión nueva de agent-chat-bridge está instalada, pero Discord se abre en Phoenix, su app nueva, "
+        + "en la que los plugins no funcionan. Si quieres volver al Discord clásico, con los plugins, cierra Discord y ejecuta pnpm inject en tu "
+        + "terminal."));
 });
 
 const NO_ACCESS = () => `macOS protege la carpeta de Discord (${DISCORD()}) y no deja que la lea «${NAME}», la app que lo hace por `

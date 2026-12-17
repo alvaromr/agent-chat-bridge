@@ -97,7 +97,8 @@ function wanted() {
                     };
                     const literal = prop("match");
                     const slash = literal.lastIndexOf("/");
-                    patches.push({ name: prop("name"), find: prop("find"), match: new RegExp(literal.slice(1, slash), literal.slice(slash + 1)) });
+                    const optional = first.properties.some(p => p.name?.getText() === "optional");
+                    patches.push({ name: prop("name"), find: prop("find"), match: new RegExp(literal.slice(1, slash), literal.slice(slash + 1)), optional });
                 } else if (name === "store" && first && ts.isStringLiteral(first) && strings(args)) {
                     lookups.push({ name: first.text, kind: "byStoreName", args: [first.text] });
                 } else if (name === "find" && args[0] && filterOf(args[0]).args !== null && lookupName(node) !== "?") {
@@ -137,12 +138,18 @@ test(`Discord ${app}, ${channel} web build ${build}: ${discord.coverage}, ${disc
     assert.ok(patches.length && lookups.length, "No patches or pieces found in the code of mod/");
 });
 
+/** Why a patch doesn't fit this Discord, or null. */
+function misfit(patch) {
+    const targets = discord.modules.filter(src => src.includes(patch.find));
+    if (targets.length !== 1) return `${targets.length} modules contain its find (${discord.coverage})`;
+    return canonicalize(patch.match).test(targets[0]) ? null : "its match no longer fits the module";
+}
+
 for (const patch of patches) {
-    test(`patch: ${patch.name}`, () => {
-        const targets = discord.modules.filter(src => src.includes(patch.find));
-        assert.equal(targets.length, 1, `${targets.length} modules contain its find (${discord.coverage})`);
-        assert.match(targets[0], canonicalize(patch.match), "its match no longer fits the module");
-    });
+    const reason = misfit(patch);
+    // One the plugins don't need is named, not failed: a failure would keep them out of this Discord too.
+    test(`patch: ${patch.name}`, { skip: patch.optional && reason ? `optional, and it doesn't fit: ${reason}` : false },
+        () => assert.equal(reason, null, reason ?? ""));
 }
 
 for (const lookup of lookups) {
