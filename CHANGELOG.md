@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Changed
+- `check-discord` is several times faster: it opens only the files it needs from Discord's cache, instead of all of them
+  three times.
+
 ### Fixed
 - On macOS, `install` and `inject` could ask to restart Discord again and again though it had started: they now also
   recognise it where macOS lists its processes without their path, and say so when Discord runs from a version other

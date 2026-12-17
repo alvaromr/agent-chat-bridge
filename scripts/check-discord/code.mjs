@@ -10,17 +10,18 @@ import ts from "typescript";
 
 import { canonicalize } from "../../mod/src/renderer/regex.ts";
 import { filesRoot } from "../bundle.mjs";
-import { cacheBody, discordVersion, indexCache } from "./cache.mjs";
+import { appPage, asset, discordVersion } from "./cache.mjs";
 
 const SOURCES = [join(filesRoot(), "mod", "src"), join(filesRoot(), "plugins")];
 
 /** File names of the page's scripts and of every chunk its webpack runtime can load (`__webpack_require__.u`). */
-function currentFiles(page, readScript) {
+function currentFiles(page) {
     const files = [...page.matchAll(/<script[^>]*src="\/assets\/([\w.-]+\.js)"/g)].map(m => m[1]);
     // Other webpack instances (libdiscore's) have their own runtime; the main one names its chunks with a map.
     for (const file of [...files]) {
-        const code = readScript(file);
-        const start = code?.search(/\.u=\w+=>/) ?? -1;
+        const code = asset(file);
+        if (code === null) continue;
+        const start = code.search(/\.u=\w+=>/);
         const mapStart = start < 0 ? -1 : code.indexOf('""+({', start);
         if (mapStart < 0) continue;
         const map = code.slice(start, code.indexOf("})[", mapStart));
@@ -46,14 +47,13 @@ function modulesOf(code, modules) {
 }
 
 function loadDiscord() {
-    const { scripts, page } = indexCache();
+    const page = appPage();
     assert.ok(page, "Discord's cache doesn't have its page; open Discord once");
-    const readScript = file => scripts.has(file) ? cacheBody(scripts.get(file)) : null;
-    const files = currentFiles(cacheBody(page.file), readScript);
+    const files = currentFiles(page);
     const modules = new Map();
     let cached = 0;
     for (const file of files) {
-        const code = readScript(file);
+        const code = asset(file);
         if (code == null) continue;
         cached++;
         modulesOf(code, modules);

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { filesRoot } from "../bundle.mjs";
-import { cacheBody, indexCache } from "./cache.mjs";
+import { appPage, asset } from "./cache.mjs";
 
 const TEXT_RATIO = 4.5;
 const EDGE_RATIO = 3;
@@ -127,10 +127,10 @@ function ratio(color, background) {
 }
 
 // Discord's themes: each `.theme-<name>` block over `:root`, and its high-contrast block on top where it has one.
-const { styles, page } = indexCache();
+const page = appPage();
 assert.ok(page, "Discord's cache doesn't have its page; open Discord once");
-const sheets = [...(cacheBody(page.file) ?? "").matchAll(/href="\/assets\/([\w.-]+\.css)"/g)].map(m => m[1]);
-const discordRules = sheets.flatMap(sheet => styles.has(sheet) ? rulesOf(cacheBody(styles.get(sheet)) ?? "") : []);
+const sheets = [...page.matchAll(/href="\/assets\/([\w.-]+\.css)"/g)].map(([, name = ""]) => asset(name));
+const discordRules = sheets.flatMap(sheet => rulesOf(sheet ?? ""));
 const declared = selector => discordRules.filter(([selectors]) => selectors.length === 1 && selectors[0] === selector
     || selectors.join(",") === selector).flatMap(([, declarations]) => declarations);
 const names = [...new Set(discordRules.flatMap(([selectors]) => selectors.map(s => s.match(/^\.theme-([a-z]+)$/)?.[1]).filter(Boolean)))];
@@ -163,7 +163,7 @@ const TEXTS = {
 const NUMBER = `${SETTINGS} input[type="number"]`;
 
 test(`Discord's themes: ${themes.map(t => t.label).join("; ")}`, () => {
-    assert.ok(sheets.length && sheets.every(sheet => styles.has(sheet)), "the page's stylesheets aren't all cached; open Discord once");
+    assert.ok(sheets.length && sheets.every(sheet => sheet !== null), "the page's stylesheets aren't all cached; open Discord once");
     assert.ok(["dark", "light"].every(name => names.includes(name)), "no dark and light themes in Discord's stylesheets");
 });
 
