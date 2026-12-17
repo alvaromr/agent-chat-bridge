@@ -17,14 +17,14 @@ import { executableName, MANIFEST } from "./bundle.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST = join(ROOT, "dist");
 const CACHE = join(ROOT, "node_modules", ".cache", "agent-chat-bridge-node");
-const NODE_VERSION = "26.13.1";
+const NODE_VERSION = "26.15.0";
 
 /** Node's official archive for each target, its SHA-256, and where its binary is inside. */
 const TARGETS = {
-    "darwin-arm64": { archive: `node-v${NODE_VERSION}-darwin-arm64.tar.gz`, sha256: "aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735", binary: "bin/node" },
-    "darwin-x64": { archive: `node-v${NODE_VERSION}-darwin-x64.tar.gz`, sha256: "82bb96078a24ca50b9c9a38f2379e6be6d87171fcd400fc14c8934b3bce96e2f", binary: "bin/node" },
-    "linux-x64": { archive: `node-v${NODE_VERSION}-linux-x64.tar.xz`, sha256: "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864", binary: "bin/node" },
-    "win-x64": { archive: `node-v${NODE_VERSION}-win-x64.zip`, sha256: "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7", binary: "node.exe" }
+    "darwin-arm64": { archive: `node-v${NODE_VERSION}-darwin-arm64.tar.gz`, sha256: "6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406", binary: "bin/node" },
+    "darwin-x64": { archive: `node-v${NODE_VERSION}-darwin-x64.tar.gz`, sha256: "4cb7bb2d4757f21159359588d340a77df31c6055af4948e0891de910474f7f06", binary: "bin/node" },
+    "linux-x64": { archive: `node-v${NODE_VERSION}-linux-x64.tar.xz`, sha256: "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6", binary: "bin/node" },
+    "win-x64": { archive: `node-v${NODE_VERSION}-win-x64.zip`, sha256: "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53", binary: "node.exe" }
 };
 /** @typedef {keyof typeof TARGETS} Target */
 

@@ -13,6 +13,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 - `uninstall` removes the patch before the scheduled check, so when the patch can't be removed, as with Discord open,
   everything stays in place to try again.
 
+### Security
+- The executables carry Node 26.15.0, which fixes security flaws in the TLS and HTTP they download releases with. Each
+  release's signature was checked all along, so none of those flaws could install another program.
+
 ## [0.5.3] - 2026-12-17
 
 Tested with Discord 0.0.428 for macOS, stable web client build 696846.
