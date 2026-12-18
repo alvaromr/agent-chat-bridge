@@ -184,6 +184,7 @@ export const SnowflakeUtils = { fromTimestamp: n => `nonce-${n}` };
 const handlers = new Map();
 export const FluxDispatcher = {
     subscribe: mock((type, handler) => void handlers.set(type, [...handlers.get(type) ?? [], handler])),
+    unsubscribe: mock((type, handler) => void handlers.set(type, (handlers.get(type) ?? []).filter(h => h !== handler))),
     dispatch: mock(async action => {
         for (const handler of handlers.get(action.type) ?? []) handler(action);
     })
@@ -258,7 +259,7 @@ export function reset() {
     for (const fn of [
         MessageActions.editMessage, MessageActions.startEditMessage, MessageActions.deleteMessage, MessageActions.sendMessage, MessageActions.getSendMessageOptionsForReply,
         MessageActions.fetchMessages, MessageManager.fetchMessages, DraftActions.saveDraft, ChannelRouter.transitionToChannel, addReaction,
-        removeReaction, UploadHandler.promptToUpload, FluxDispatcher.subscribe, FluxDispatcher.dispatch, ComponentDispatch.dispatchToLastSubscribed,
+        removeReaction, UploadHandler.promptToUpload, FluxDispatcher.subscribe, FluxDispatcher.unsubscribe, FluxDispatcher.dispatch, ComponentDispatch.dispatchToLastSubscribed,
         showToast, openModal, RestAPI.post
     ]) fn.mockReset();
 }

@@ -82,9 +82,10 @@ interface Session {
 // Only the button opens a session, and only while idle; the button, Escape, leaving the chat and the length limit close it.
 let session: Session | null = null;
 
-/** Closes the session: back to idle, without the stop at the length limit. */
+/** Closes the session: back to idle, without the stop at the length limit or the watch on the chat. */
 function end(s: Session) {
     clearTimeout(s.limit);
+    FluxDispatcher.unsubscribe("CHANNEL_SELECT", onChannelSelect);
     session = null;
     setPhase("idle");
 }
@@ -99,6 +100,8 @@ function fail(e: unknown) {
 
 /** Opens the microphone and starts recording. */
 async function begin(channelId: string) {
+    // Watched only while recording: Discord's dispatcher isn't loaded yet when the plugins start.
+    FluxDispatcher.subscribe("CHANNEL_SELECT", onChannelSelect);
     const s: Session = { channelId, recording: null };
     session = s;
     setPhase("recording");
@@ -227,9 +230,10 @@ const VoiceButton: ChatBarButtonFactory = ({ isMainChat, channel }) => {
     );
 };
 
-/** Discord's action when the user opens a chat: one other than the recording's discards it. */
+/** Discord's action when the user opens a chat: one other than the recording's discards it. Subscribed only while a
+ * session is open (begin() to end()). */
 function onChannelSelect({ channelId }: { channelId?: string | null; }) {
-    if (!session || channelId === session.channelId) return;
+    if (channelId === session!.channelId) return;
     cancel();
     showToast({ text: TEXT.leftChat });
 }
@@ -246,7 +250,6 @@ export default definePlugin({
     },
 
     start() {
-        FluxDispatcher.subscribe("CHANNEL_SELECT", onChannelSelect);
         document.addEventListener("keydown", e => {
             if (e.key === "Escape" && session) {
                 e.preventDefault();

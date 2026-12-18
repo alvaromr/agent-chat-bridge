@@ -64,13 +64,12 @@ const deferred = () => {
 };
 /** The blob URL the preview frees when it closes. @type {any} */
 let revoke;
-/** The plugin's handler for Discord's CHANNEL_SELECT, which the fake's reset unsubscribes. @type {any} */
-let channelSelect;
+/** Discord's action when the user opens a chat. */
+const channelSelect = channelId => FluxDispatcher.dispatch({ type: "CHANNEL_SELECT", channelId });
 
 beforeAll(() => {
     voice.settings.pluginName = voice.name;
     voice.start?.();
-    channelSelect = FluxDispatcher.subscribe.mock.calls.find(([type]) => type === "CHANNEL_SELECT")?.[1];
 });
 beforeEach(async () => {
     keydown(document.body, "Escape");
@@ -207,9 +206,9 @@ test("voice: leaving the chat while recording discards the note and says so", as
     button();
     mouse($("[role=button]"));
     await settle();
-    await act(async () => channelSelect({ channelId: "1" }));
+    await act(async () => channelSelect("1"));
     assert.equal(mic.recordings[0].cancelled, 0, "the same chat again keeps recording");
-    await act(async () => channelSelect({ channelId: "2" }));
+    await act(async () => channelSelect("2"));
     assert.equal(mic.recordings[0].cancelled, 1, "the microphone is freed");
     assert.equal(label(), "Nota de voz");
     assert.deepEqual(toasts().at(-1), { text: "Nota de voz descartada: has cambiado de chat." });
@@ -225,15 +224,33 @@ test("voice: leaving the chat while recording discards the note and says so", as
     assert.deepEqual(sender.calls.map(c => c.channelId), ["2"]);
 });
 
-test("voice: leaving the chat while the microphone opens, or with nothing recording, is quiet or cancels as it should", async () => {
-    await act(async () => channelSelect({ channelId: "2" }));
-    assert.equal(toasts().length, 0, "nothing recording: nothing to say");
+test("voice: the chat is watched only while a recording is open", async () => {
+    button();
+    assert.equal(FluxDispatcher.subscribe.mock.calls.length, 0, "nothing watched before recording");
+    await record();
+    mouse(secondary());
+    await settle();
+    await act(async () => channelSelect("2"));
+    assert.equal(toasts().length, 0, "a chat change once the recording ended says nothing");
+    assert.deepEqual(FluxDispatcher.unsubscribe.mock.calls.map(([type]) => type), ["CHANNEL_SELECT"]);
+});
+
+test("voice: starting the plugin uses nothing of Discord, whose modules aren't loaded yet", () => {
+    // A Discord piece looked up before its module loads throws; start() must not touch one.
+    FluxDispatcher.subscribe.mockImplementationOnce(() => {
+        throw new Error("[agent-chat-bridge] FluxDispatcher not found in Discord");
+    });
+    voice.start?.();
+    assert.equal(FluxDispatcher.subscribe.mock.calls.length, 0);
+});
+
+test("voice: leaving the chat while the microphone opens frees it as soon as it arrives", async () => {
     const open = deferred();
     mic.next = { wait: open.promise };
     button();
     mouse($("[role=button]"));
     await settle();
-    await act(async () => channelSelect({ channelId: null }));
+    await act(async () => channelSelect(null));
     open.resolve();
     await settle();
     assert.equal(mic.recordings[0].cancelled, 1, "the microphone that arrives late is freed");

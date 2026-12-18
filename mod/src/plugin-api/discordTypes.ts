@@ -65,6 +65,7 @@ interface Guild {
 export interface FluxDispatcher {
     dispatch(action: { type: string; [key: string]: unknown; }): Promise<void>;
     subscribe(event: string, handler: (action: any) => void): void;
+    unsubscribe(event: string, handler: (action: any) => void): void;
 }
 
 export interface Stores {

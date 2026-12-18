@@ -48,7 +48,8 @@ test("entry: the plugins register in order, with their settings, buttons and sty
     assert.deepEqual([...popoverButtons.keys()], ["Corrector", "Autorespuesta"]);
     assert.equal(atLoad.dictation, 1, "Dictation started");
     assert.equal(atLoad.keydown, 3, "Corrector, Dictation and Nota de voz listen to the keyboard");
-    assert.equal(atLoad.channelSelect, 1, "Nota de voz listens for the chat changing");
+    // Discord's modules aren't loaded when the plugins start, so no plugin may use one in start().
+    assert.equal(atLoad.channelSelect, 0, "Nota de voz watches the chat only while recording");
 });
 
 test("entry: the styles wait for the page's head, then go in: the mod's and each plugin's", () => {
