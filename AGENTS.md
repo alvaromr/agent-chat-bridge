@@ -169,8 +169,9 @@ Defined in `package.json`.
      A correction that changes words or removes parts of the message is never sent or saved that way: it stays in the
      chat box unsent, or opens in the message's edit box unsaved, for the user to review.
    - Nota de voz publishes only on «Enviar» in its preview, after the user has listened to the note; while it sends,
-     «Descartar» is gone, so a note being sent never looks discarded, and a toast says when it was sent. A recording belongs to the chat it started in: leaving that chat discards it, and
-     reaching its length limit stops it into the preview, never sends it. The send is two Discord API requests, the
+     «Descartar» is gone, so a note being sent never looks discarded, and a toast says when it was sent. A recording
+     belongs to the chat it started in: leaving that chat discards it, and reaching its length limit stops it into the
+     preview, never sends it. The send is two Discord API requests, the
      only ones `mod/` builds itself rather than through one of Discord's send actions: the upload through Discord's
      `CloudUpload` and a `POST` of the message through its `RestAPI` (`plugins/voice/send.ts`).
    - Claude may publish with the CLI (`send`, `edit`, `delete` and `react`) only with the user's explicit
