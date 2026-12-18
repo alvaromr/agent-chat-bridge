@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+Tested with Discord 0.0.428 for macOS, stable web client build 697750.
+
 ### Added
 - Nota de voz: the «Nota de voz» button in the chat box records your voice and, after you listen to it, sends it as a
   Discord voice message (the playable bubble, with its waveform and length). It is sent only when you press «Enviar»
