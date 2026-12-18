@@ -5,6 +5,10 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-18
+
+Tested with Discord 0.0.428 for macOS, stable web client build 696846.
+
 ### Fixed
 - On Windows, opening Discord while it was already running showed an error, "listen EADDRINUSE", as a crash of
   Discord's main process. A second Discord, or one started while the previous one still quits, now waits and serves the
