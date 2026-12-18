@@ -3,8 +3,8 @@
 A bridge between an AI agent and your Discord, with you confirming everything it publishes. A minimal patch of the
 official Discord desktop app for macOS and Windows, and experimentally for Linux (Requirements), adds two plugins
 backed by a local `claude -p`: Corrector (spelling fixes) and Autorespuesta (reply drafts in the user's tone);
-Dictation, which writes what you say into the chat box with a local Whisper model; and the `agent-chat-bridge` CLI to
-use Discord from Claude Code.
+Dictation, which writes what you say into the chat box with a local Whisper model; Nota de voz, which records your
+voice and sends it as a Discord voice message; and the `agent-chat-bridge` CLI to use Discord from Claude Code.
 
 ## Highlights
 - **Claude reads your chats and answers for you.** Ask Claude Code what's new on Discord, to sum up a chat or to
@@ -16,14 +16,19 @@ use Discord from Claude Code.
 - **Fix typos with Claude.** The Corrector fixes spelling, accents, misplaced spaces and chat abbreviations in your
   message, or in the last one you sent with Enter on an empty box; a correction that changes your words waits for you
   to review it.
+- **Send a voice note.** Record with the «Nota de voz» button, listen to the note and send it as a Discord voice
+  message, the playable bubble. It is sent only when you press «Enviar».
 
 ## Before you install
 - **Discord's terms:** modifying the client breaks Discord's Terms of Service, so your account is at risk.
   agent-chat-bridge keeps the risk low by never automating sends or edits (`AGENTS.md`, rule 3), but it can't remove it.
+  A voice note is sent with requests agent-chat-bridge builds itself, not through Discord's own send, so Discord may
+  tell it apart.
 - **What leaves your machine:** the plugins send the message or the chat lines they work on to your local Claude Code
   (`claude -p`, on your subscription), which processes them on Anthropic's servers. The CLI hands what it reads to the
   Claude Code session that runs it. Dictation's audio never leaves: the model runs on your Mac, in a process denied
-  the network. Nothing else sends chat content anywhere (`AGENTS.md`, rule 4).
+  the network. A voice note goes to Discord only when you send it. Nothing else sends chat content anywhere
+  (`AGENTS.md`, rule 4).
 - **Spanish:** the interface and the default prompts are in Spanish, and the Corrector's prompt targets Spanish
   spelling. Both prompts can be changed in the settings modal.
 - agent-chat-bridge is not affiliated with or endorsed by Discord or Anthropic.
@@ -156,6 +161,11 @@ executable, as it says.
   phrase and is never sent: you send it with Enter. Its settings pick the model among the ones on disk, the words
   Whisper should know, replacements for what it still gets wrong, and whether to drop the final period, the capital
   that opens each sentence and the opening `¿` and `¡` (dropped by default).
+- Nota de voz: click the «Nota de voz» button to start recording and click it again to stop; Escape, or leaving the
+  chat, drops the recording. At 10 minutes it stops by itself. A preview opens with the note's length and a player:
+  «Enviar» sends it to that chat as a Discord voice message, and closes a reply you had open there, since a voice
+  message can't be one; «Descartar» drops it. Nothing is sent until you press «Enviar». Its only setting turns off the
+  recording's noise reduction, on by default.
 - Claude starts the messages it writes as itself with «🤖 »; if you don't want that, say so in your `CLAUDE.md`.
 - Settings are saved in `settings.json` in the app folder: `~/Library/Application Support/agent-chat-bridge/` on macOS,
   `%APPDATA%\agent-chat-bridge\` on Windows and `~/.config/agent-chat-bridge/` on Linux. If that file can't be read, it

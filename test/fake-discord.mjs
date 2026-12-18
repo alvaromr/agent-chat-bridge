@@ -159,6 +159,27 @@ export const UploadHandler = {
     promptToUpload: mock((files, ch) => void state.uploads.set(ch.id, (state.uploads.get(ch.id) ?? 0) + files.length))
 };
 
+/** The uploads the voice note starts; each remembers its file and emits complete or error when upload() runs. */
+export const cloudUploads = [];
+let nextUploadFails = false;
+/** Makes the next CloudUpload's upload() emit "error" instead of "complete". */
+export const failNextUpload = () => void (nextUploadFails = true);
+export class CloudUpload {
+    constructor(options, channelId) {
+        this.filename = options.file.name;
+        this.uploadedFilename = `uploaded/${options.file.name}`;
+        this.channelId = channelId;
+        this.handlers = {};
+        this.fails = nextUploadFails;
+        nextUploadFails = false;
+        cloudUploads.push(this);
+    }
+    on(event, handler) { this.handlers[event] = handler; }
+    upload() { setTimeout(() => (this.fails ? this.handlers.error : this.handlers.complete)(), 0); }
+}
+export const RestAPI = { post: mock(async () => ({ ok: true, status: 200, body: { id: "sent" } })) };
+export const SnowflakeUtils = { fromTimestamp: n => `nonce-${n}` };
+
 /** Discord's event bus: `dispatch` runs every handler subscribed to the action's type. */
 const handlers = new Map();
 export const FluxDispatcher = {
@@ -214,11 +235,13 @@ export const openModal = mock(render => {
     return "modal";
 });
 
-export const Modal = ({ title, subtitle, actions = [], children }) => React.createElement("div", { role: "dialog", "aria-label": title },
+/** Discord's modal: its actions, and the close button its header has, which calls the modal's onClose. */
+export const Modal = ({ title, subtitle, actions = [], children, onClose }) => React.createElement("div", { role: "dialog", "aria-label": title },
     React.createElement("h1", null, title),
     subtitle && React.createElement("p", null, subtitle),
     children,
-    actions.map(a => React.createElement("button", { key: a.text, type: "button", "data-variant": a.variant, onClick: a.onClick }, a.text)));
+    actions.map(a => React.createElement("button", { key: a.text, type: "button", "data-variant": a.variant, onClick: a.onClick }, a.text)),
+    React.createElement("button", { type: "button", "data-close": "", "aria-label": "Close", onClick: onClose }));
 export const TextArea = ({ value, onChange, rows }) =>
     React.createElement("textarea", { value, rows, onChange: (/** @type {any} */ e) => onChange(e.currentTarget.value) });
 export const Tooltip = ({ text, children }) => React.createElement("span", { "data-tooltip": text }, children({ onMouseEnter: () => { }, onMouseLeave: () => { } }));
@@ -230,10 +253,12 @@ export function reset() {
     handlers.clear();
     for (const close of [...modals]) close();
     document.querySelectorAll('[class*="channelTextArea"]').forEach(area => area.remove());
+    cloudUploads.length = 0;
+    nextUploadFails = false;
     for (const fn of [
         MessageActions.editMessage, MessageActions.startEditMessage, MessageActions.deleteMessage, MessageActions.sendMessage, MessageActions.getSendMessageOptionsForReply,
         MessageActions.fetchMessages, MessageManager.fetchMessages, DraftActions.saveDraft, ChannelRouter.transitionToChannel, addReaction,
         removeReaction, UploadHandler.promptToUpload, FluxDispatcher.subscribe, FluxDispatcher.dispatch, ComponentDispatch.dispatchToLastSubscribed,
-        showToast, openModal
+        showToast, openModal, RestAPI.post
     ]) fn.mockReset();
 }

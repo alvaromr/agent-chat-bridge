@@ -1,0 +1,8 @@
+/* The «Nota de voz» button's phases: recording, and preparing the note before the preview opens. */
+.dm-voice-recording {
+    color: var(--status-danger);
+}
+
+.dm-voice-encoding {
+    opacity: 0.6;
+}
