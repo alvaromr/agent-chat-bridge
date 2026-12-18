@@ -5,6 +5,12 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Fixed
+- On Windows, opening Discord while it was already running showed an error, "listen EADDRINUSE", as a crash of
+  Discord's main process. A second Discord, or one started while the previous one still quits, now waits and serves the
+  CLI once the other has quit. On macOS and Linux it no longer takes the running Discord's socket away. If the CLI
+  can't reach Discord for any other reason, Discord now says so and how to fix it.
+
 ## [0.7.0] - 2026-12-17
 
 Tested with Discord 0.0.428 for macOS, stable web client build 696846.
