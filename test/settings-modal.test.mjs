@@ -176,6 +176,15 @@ test("settings: a change goes only to its plugin, even when another has a settin
     assert.deepEqual(main.settings, { Uno: { on: false } });
 });
 
+test("settings: Save drops the saved values of a plugin or setting that no longer exists", async () => {
+    savedSettings.Retirado = { noiseReduction: false };
+    savedSettings.Uno = { olvidado: 1 };
+    openSettingsModal("Uno");
+    mouse(button("Guardar"));
+    await vi.waitFor(() => assert.ok(!dialog(), "the modal closed"));
+    assert.deepEqual(main.settings, {});
+});
+
 test("settings: an emptied number field counts as 0", () => {
     openSettingsModal("Uno");
     type(field("Cuántos"), "");

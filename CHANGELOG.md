@@ -5,6 +5,9 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 
 ## [Unreleased]
 
+### Changed
+- Saving the settings drops the saved values of a plugin or setting that no longer exists.
+
 ## [0.8.0] - 2026-12-18
 
 Tested with Discord 0.0.428 for macOS, stable web client build 697750.

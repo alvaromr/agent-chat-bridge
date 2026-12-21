@@ -40,9 +40,10 @@ No new code reaches Discord without a review first (see «Review»). When in dou
     user's answer; `scripts/` shares both.
   - `mod/src/electron.d.ts`: types of the Electron APIs `mod/` calls.
   - Settings: where they live and what happens to a file that can't be read are in the README («Use»). The file is
-    keyed by plugin name and holds only the values that differ from the default; if an unreadable file can't be
-    moved aside, saving stays blocked. There is no switch to disable a plugin: with all disabled, their buttons and
-    with them the access to the modal would disappear.
+    keyed by plugin name and holds only the values that differ from the default; each save rebuilds it from the
+    plugins' settings, so the values of a removed plugin or setting go with the next save. If an unreadable file
+    can't be moved aside, saving stays blocked. There is no switch to disable a plugin: with all disabled, their
+    buttons and with them the access to the modal would disappear.
 - `plugins/`: own plugins, registered in `mod/src/renderer/index.ts`. They import only from `@plugin-api/` and
   `plugins/shared/`, a rule the lint enforces.
   - `plugins/shared/`: code common to the plugins; `run.ts` runs `claude -p` in the main process.

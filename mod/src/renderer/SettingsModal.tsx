@@ -91,10 +91,11 @@ function SettingsModal({ rootProps, plugin }: { rootProps: RenderModalProps; plu
     }));
 
     async function save() {
+        // The file is rebuilt from the tabs, so the values of a plugin or setting that no longer exists are dropped.
+        for (const name of Object.keys(savedSettings)) delete savedSettings[name];
         for (const { name, fields } of tabs) {
             const changed = fields.filter(({ def, value }) => value !== def.default);
             if (changed.length) savedSettings[name] = Object.fromEntries(changed.map(({ key, value }) => [key, value]));
-            else delete savedSettings[name];
         }
         try {
             await saveSettings();
