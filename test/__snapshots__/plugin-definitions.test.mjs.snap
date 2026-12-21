@@ -130,20 +130,5 @@ Worldtree => worktree",
       },
     },
   },
-  {
-    "buttons": {
-      "chatBox": true,
-      "message": false,
-    },
-    "description": "Graba tu voz con el botón «Nota de voz» y, tras escucharla, la envía como mensaje de voz de Discord. Nunca envía sola.",
-    "name": "Nota de voz",
-    "settings": {
-      "noiseReduction": {
-        "default": true,
-        "description": "Reducir el ruido de fondo y el eco al grabar (desactívalo para un sonido más crudo)",
-        "type": 2,
-      },
-    },
-  },
 ]
 `;

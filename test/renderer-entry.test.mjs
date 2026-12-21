@@ -24,7 +24,7 @@ const atLoad = {
     watch: native.onWatchChange.mock.calls.length,
     dictation: native.dictation.onEvent.mock.calls.length,
     keydown: listeners.mock.calls.filter(([type]) => type === "keydown").length,
-    channelSelect: FluxDispatcher.subscribe.mock.calls.filter(([type]) => type === "CHANNEL_SELECT").length
+    subscribe: FluxDispatcher.subscribe.mock.calls.length
 };
 
 test("entry: Discord's patched code reaches the mod through a frozen object under the mod's symbol", () => {
@@ -42,14 +42,14 @@ test("entry: the CLI's requests go to compose, and the watched chats are listene
 });
 
 test("entry: the plugins register in order, with their settings, buttons and styles, and start", () => {
-    assert.deepEqual(plugins.map(p => p.name), ["Corrector", "Autorespuesta", "Dictation", "Nota de voz"]);
-    assert.deepEqual(plugins.map(p => p.settings?.pluginName), ["Corrector", "Autorespuesta", "Dictation", "Nota de voz"]);
-    assert.deepEqual([...chatBarButtons.keys()], ["Corrector", "Autorespuesta", "Dictation", "Nota de voz"]);
+    assert.deepEqual(plugins.map(p => p.name), ["Corrector", "Autorespuesta", "Dictation"]);
+    assert.deepEqual(plugins.map(p => p.settings?.pluginName), ["Corrector", "Autorespuesta", "Dictation"]);
+    assert.deepEqual([...chatBarButtons.keys()], ["Corrector", "Autorespuesta", "Dictation"]);
     assert.deepEqual([...popoverButtons.keys()], ["Corrector", "Autorespuesta"]);
     assert.equal(atLoad.dictation, 1, "Dictation started");
-    assert.equal(atLoad.keydown, 3, "Corrector, Dictation and Nota de voz listen to the keyboard");
+    assert.equal(atLoad.keydown, 2, "Corrector and Dictation listen to the keyboard");
     // Discord's modules aren't loaded when the plugins start, so no plugin may use one in start().
-    assert.equal(atLoad.channelSelect, 0, "Nota de voz watches the chat only while recording");
+    assert.equal(atLoad.subscribe, 0, "no plugin subscribes to Discord's events at start");
 });
 
 test("entry: the styles wait for the page's head, then go in: the mod's and each plugin's", () => {
@@ -58,12 +58,11 @@ test("entry: the styles wait for the page's head, then go in: the mod's and each
     document.dispatchEvent(new Event("DOMContentLoaded"));
     document.dispatchEvent(new Event("DOMContentLoaded"));
     const styles = [...document.head.querySelectorAll("style")].map(s => s.textContent ?? "");
-    assert.equal(styles.length, 4, "the mod's, Autorespuesta's, Dictation's and Nota de voz's, once each");
-    const [mod = "", autoreply = "", dictation = "", voice = ""] = styles;
+    assert.equal(styles.length, 3, "the mod's, Autorespuesta's and Dictation's, once each");
+    const [mod = "", autoreply = "", dictation = ""] = styles;
     assert.match(mod, /\.dm-settings \.dm-tabs/);
     assert.match(autoreply, /dm-autoreply-selecting/);
     assert.match(dictation, /dm-dictation/);
-    assert.match(voice, /dm-voice/);
 });
 
 test("entry: a plugin declares only what it has; one with a style, once the page has its head, gets it at once", () => {

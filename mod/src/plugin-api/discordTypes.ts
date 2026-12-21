@@ -107,22 +107,6 @@ export interface ToastData {
     variant?: "info" | "success" | "critical";
 }
 
-/** An upload of a file to Discord's storage in progress; `complete` fires with its uploaded name, `error` if it fails. */
-export interface CloudUpload {
-    filename: string;
-    uploadedFilename: string;
-    on(event: "complete" | "error", handler: () => void): void;
-    upload(): void;
-}
-
-export interface RestAPI {
-    post(request: { url: string; body: unknown; }): Promise<unknown>;
-}
-
-export interface SnowflakeUtils {
-    fromTimestamp(timestamp: number): string;
-}
-
 /** What Discord passes to the content of a modal it opens. */
 export interface RenderModalProps {
     transitionState: number;

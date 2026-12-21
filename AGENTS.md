@@ -50,9 +50,6 @@ No new code reaches Discord without a review first (see «Review»). When in dou
   - `plugins/corrector/`, `plugins/autorespuesta/`.
   - `plugins/dictation/`: dictation into the chat box, on `dictation/`. `main.ts` runs it in the main process; the
     rest of the plugin may also import `dictation/`'s pure modules.
-  - `plugins/voice/`: Nota de voz, a voice note recorded in the chat and sent as a Discord voice message after a
-    preview: `capture.ts` records and encodes to Opus with the page's WebCodecs, `ogg.ts` packs it into Ogg, `send.ts`
-    publishes it (rule 3).
 - `dictation/`: the dictation engine (its README): audio in, text out phrase by phrase, with a local Whisper model run
   by a Python worker without network. Kept apart so it can leave this repo: it imports only its own files and Node's
   modules, a rule the lint enforces, and its imports carry their extensions so plain Node runs it.
@@ -169,12 +166,6 @@ Defined in `package.json`.
      dialog on Enter in an empty box and with its button on an own message: the key or the click is the confirmation.
      A correction that changes words or removes parts of the message is never sent or saved that way: it stays in the
      chat box unsent, or opens in the message's edit box unsaved, for the user to review.
-   - Nota de voz publishes only on «Enviar» in its preview, after the user has listened to the note; while it sends,
-     «Descartar» is gone, so a note being sent never looks discarded, and a toast says when it was sent. A recording
-     belongs to the chat it started in: leaving that chat discards it, and reaching its length limit stops it into the
-     preview, never sends it. The send is two Discord API requests, the
-     only ones `mod/` builds itself rather than through one of Discord's send actions: the upload through Discord's
-     `CloudUpload` and a `POST` of the message through its `RestAPI` (`plugins/voice/send.ts`).
    - Claude may publish with the CLI (`send`, `edit`, `delete` and `react`) only with the user's explicit
      confirmation, after showing what rule 1 of `skills/agent-chat-bridge/SKILL.md` sets for each command. `send`
      requires the confirmed text and sends by pressing Enter in the box, Discord's normal path; with `--direct`, with
@@ -193,12 +184,11 @@ Defined in `package.json`.
      - Between pages, `mod/` waits like someone scrolling up (`PAGE_PAUSE_MS` in `mod/src/renderer/read.ts`).
 4. **Models**: the plugins only use the local `claude -p` (the user's subscription) and, for dictation, a Whisper model
    on disk, run by `dictation/`'s worker under a macOS sandbox profile that denies it the network and every write
-   outside the user's temporary folder (`dictation/src/worker.ts`). The `agent-chat-bridge` CLI
-   hands chat content to the Claude Code session that runs it, at the user's request. A voice note reaches Discord only
-   when the user sends it (rule 3). No other network destination for chat content or the user's voice. `mod/` makes no
-   network requests of its own, except the Discord API calls rule 3 allows.
-5. **Privacy in own plugins**: never record message content, the token, the dictation's audio or text or a voice note
-   in logs or persistent files; the audio stays in memory. If a plugin needs to dump a chat (Claude session), only the minimum,
+   outside the user's temporary folder (`dictation/src/worker.ts`). The `agent-chat-bridge` CLI hands chat content to
+   the Claude Code session that runs it, at the user's request. No other network destination for chat content or the
+   user's voice. `mod/` makes no network requests of its own, except the Discord API calls rule 3 allows.
+5. **Privacy in own plugins**: never record message content, the token, or the dictation's audio or text in logs or
+   persistent files; the audio stays in memory. If a plugin needs to dump a chat (Claude session), only the minimum,
    outside the repo, deleted at the end.
 6. **Dependencies**: development tools only; nothing from `node_modules` reaches Discord except what esbuild bundles
    from this repo. The one exception, outside Discord: the release's executable bundles `typescript`, which

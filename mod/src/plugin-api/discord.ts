@@ -1,6 +1,4 @@
 // The Discord pieces mod/ and the plugins use, looked up in Discord's webpack modules on first use.
-// The lookups of RestAPI, SnowflakeUtils and CloudUpload are derived from Vencord (https://github.com/Vendicated/Vencord),
-// Copyright (c) Vendicated and contributors; modified since 2026-12-17. GPL-3.0-or-later (LICENSE).
 import type { ComponentType, ReactNode } from "react";
 
 import { filters, find, findInModule, lazy } from "../renderer/webpack";
@@ -76,26 +74,6 @@ export const UploadHandler = {
     promptToUpload: lazyFunction<(files: File[], channel: t.Channel, draftType: number) => void>("promptToUpload",
         () => find(filters.byCode("Unexpected mismatch between files and file metadata")))
 };
-
-/** Discord's REST client, which its own actions post through; the voice note posts its message with it. */
-// It is the object with the HTTP verbs. The HTTP library it wraps has the same verbs, but is a function whose post takes
-// (url, data) instead of {url, body}, so the lookup keeps only objects.
-export const RestAPI: t.RestAPI = lazyObject("RestAPI", () => find(m => typeof m === "object" && m.del && m.put && m.post && m.get));
-/** Discord's snowflake helper; fromTimestamp makes the nonce a new message needs. */
-export const SnowflakeUtils: t.SnowflakeUtils = lazyObject("SnowflakeUtils", () => find(filters.byProps("fromTimestamp", "extractTimestamp")));
-/** Discord's upload class: a file for a channel becomes an uploaded attachment. Found by a method only its instances have. */
-// Stryker disable next-line OptionalChaining: without it, an export with no prototype throws, and find() takes that as no match.
-const cloudUpload = lazy<new (...args: any[]) => t.CloudUpload>("CloudUpload", () => find(m => m.prototype?.trackUploadFinished));
-export const CloudUpload: new (
-    options: { file: File; isClip: boolean; isThumbnail: boolean; platform: number; },
-    channelId: string,
-    showLargeMessageDialog: boolean,
-    reactNativeFileIndex: number
-) => t.CloudUpload = class {
-    constructor(...args: any[]) {
-        return new (cloudUpload())(...args);
-    }
-} as any;
 
 export const showToast = lazyFunction<(toast: t.ToastData) => void>("showToast", () => find(filters.byCode(".currentToastMap.get(", ".toastKey")));
 export const openModal = lazyFunction<(render: (props: t.RenderModalProps) => ReactNode) => string>("openModal",
