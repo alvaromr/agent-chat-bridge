@@ -9,8 +9,9 @@ What changes for whoever installs agent-chat-bridge, per version. The format fol
 - Saving the settings drops the saved values of a plugin or setting that no longer exists.
 
 ### Removed
-- Nota de voz: Discord now records and sends voice messages itself, from the «+» in the chat box, «Grabar un mensaje
-  de voz», through its own send. Its noise-reduction setting is dropped the next time you save the settings.
+- Nota de voz: Discord's desktop app now records and sends voice messages itself, from the «+» in the chat box,
+  «Grabar un mensaje de voz», through its own send; Discord is turning it on account by account. Nota de voz's
+  noise-reduction setting is dropped the next time you save the settings.
 
 ## [0.8.0] - 2026-12-18
 
